@@ -16,13 +16,14 @@ repository.
 
 ## Implementation
 
-There is **no validator**. The five library crates contain no code, only their
-names, purposes and documented dependencies.
+There is **no validator**. `strictinvoice-xml` can read XML. The other four
+library crates contain no code, only their names, purposes and documented
+dependencies.
 
 | Area | Status |
 |---|---|
-| Workspace and tooling (M1) | Implemented, awaiting review |
-| XML core (M2) | Not yet implemented |
+| Workspace and tooling (M1) | Implemented |
+| XML core (M2) | Implemented, awaiting review |
 | XPath compilation (M3) | Not yet implemented |
 | XPath evaluation (M4) | Not yet implemented |
 | XSD (M5) | Not yet implemented |
@@ -40,7 +41,7 @@ applicable.
 
 | Part | What exists and was tested |
 |---|---|
-| Workspace | Five crates with the seven documented edges, and two tools. No external crate is used by a library crate |
+| Workspace | Five crates with the seven documented edges, and two tools |
 | `tools/layer-check` | Ten tests: forbidden workspace, external, dev, build, target and renamed edges are rejected, as are missing edges, unknown members and another source for a permitted crate |
 | `deny.toml` | `cargo deny check` passes. Five fixture cases run the real file: two permitted graphs are accepted, three forbidden edges are rejected |
 | `tools/oracle-compare` | Runs Xerces and Saxon-HE on the local package and compares with a recorded baseline |
@@ -63,3 +64,46 @@ describes the **official** process. It says nothing about StrictInvoice.
 - libxml2 as a second opinion on XSD.
 - `tools/test-package`. Nothing needs it before the package loader.
 - The official package in CI. `official_package` reports SKIPPED there.
+
+## M2 in detail
+
+`strictinvoice-xml` reads UTF-8 XML into a node model: document, elements,
+attributes and text, with expanded names, prefixes in scope, joined text,
+document order, and byte, line and column positions. It keeps three outcomes
+apart: not well-formed, unsupported, and limit reached.
+
+### Parser choice
+
+`roxmltree` 0.21.3 was measured first, on an x86-64 Mac in a release build.
+
+| Input | Parser alone | With the pass in front |
+|---|---|---|
+| 1 million nested elements, 128 KB stack | 0.1 s, no overflow | Refused: depth |
+| One element with 65,000 attributes, 0.6 MB | 5.8 s | Refused: attributes |
+| 4,000 declarations, 100,000 children, 1.7 MB | 1.6 s, 812 MB | Refused: namespaces |
+| Worst input found within the default limits | | 0.7 s; 307 MB |
+
+It stays the parser, behind the pass described in ARCHITECTURE.md, section 10.
+
+### Tests in the repository
+
+17 tests cover names, text around comments and CDATA, white space, spans and
+positions, document order, refusals and the exact value of each limit. One test
+damages a document in several thousand ways and expects a result without a panic.
+
+### Comparison with Xerces
+
+Made once with temporary programs that are not part of the repository:
+
+- All 166 XML, XSD, Schematron and XSLT files of the official package give the
+  same tree, including all 61 examples.
+- 1,200,000 randomly damaged small documents give the same tree or the same
+  refusal, apart from the constructs refused as unsupported and the known
+  differences in VALIDATION_REQUIREMENTS.md, section 8.
+
+### Not covered
+
+- The shared work budget. Nothing uses it before XPath evaluation (M4).
+- Encodings other than UTF-8, and XML 1.1.
+- A repeatable comparison with Xerces on official files. `oracle-compare` may
+  use only the public crate, which has no API yet.
