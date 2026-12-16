@@ -2,6 +2,10 @@
 
 use strictinvoice_xml::{Node, NodeKind};
 
+/// Size of a rule, schema or code-list file, as in `docs/ARCHITECTURE.md`,
+/// section 10. The package loader has the same limit.
+pub(crate) const MAX_FILE_BYTES: usize = 16_000_000;
+
 /// The child elements.
 pub(crate) fn elements<'a>(node: &Node<'a, 'a>) -> impl Iterator<Item = Node<'a, 'a>> + use<'a> {
     let children = node.children();

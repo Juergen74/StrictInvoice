@@ -139,10 +139,17 @@ and `strictinvoice-rules` never call each other: only the facade sees both.
 | Validate | `strictinvoice` | Runs the stages in order and derives the status | Change the loaded state |
 
 **Discovery.** A resource group is one folder with a Schematron file. `package`
-looks only at the root element and target namespace of each file to give it a
-role: Schematron, code list or XSD. A `.sch` file that is not well-formed still
-makes a group, so that its profile stays visible. A folder without a Schematron
-file, such as the CII D22B one, is listed as unused.
+takes the role of a `.sch` or `.xsd` file from its name, and that of an `.xml`
+file from its root element: Schematron, XSD or code list. A `.sch` file that is
+not well-formed still makes a group, so that its profile stays visible. A folder
+with schemas but without a Schematron file, such as the CII D22B one, is listed
+as unused. Files whose name starts with `._` are ignored: macOS keeps attributes
+of other files in them.
+
+**One reading only.** An archive is refused if tools could read it differently:
+the headers of an entry disagree, entries overlap, an entry is missing in the
+list, or two paths differ only in letter case. ZIP64 is refused too, because no
+package within the limits needs it.
 
 **References between files.** `package` hands over each group as a map from file
 name to bytes. `rules` resolves `schemaLocation` and `document()` against that
@@ -368,7 +375,11 @@ Two versions are separate facts and are never merged:
 | Resource SHA-256 | Each `.sch`, code list and XSD of the profile | Shows which file changed |
 
 Relative paths start at the folder that holds the schema tree, so an extra root
-folder does not change the resource-set value. The inspected ZIP has SHA-256
+folder does not change the resource-set value. That is the deepest folder above
+the folders of all groups. The list has one line for each file in the order of
+the paths, as `shasum -a 256` prints it, so the value can be checked by hand.
+
+The inspected ZIP has SHA-256
 `4d35c28b486de495b9db58581b1e5b5e38eeaf83b409e813bd8fe1ace7f7d72e`.
 
 ## 10. Limits
@@ -376,7 +387,7 @@ folder does not change the resource-set value. The inspected ZIP has SHA-256
 | Limit | Start value |
 |---|---|
 | ZIP size; total expanded size | 100 MB; 500 MB |
-| ZIP entries; path depth | 5,000; 16 |
+| ZIP entries; path depth; path length | 5,000; 16; 1,000 bytes |
 | One rule, schema or code-list file | 16 MB |
 | Invoice size; nodes; depth | 50 MB; 1 million; 64 |
 | Attributes of one element; namespace declarations in scope | 256; 256 |
@@ -388,7 +399,8 @@ One sequence holds at most 2 million items, and one number at most about 2,000
 digits. An evaluation step is about one node, one item or one byte of text.
 
 These are assumptions to be tuned by measurement. A load limit is a loading
-error. A limit reached during validation is a gap.
+error. The limits on entries, paths and sizes hold for a folder too. A limit
+reached during validation is a gap.
 
 ### Reading XML
 

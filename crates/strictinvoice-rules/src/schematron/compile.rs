@@ -8,11 +8,10 @@ use strictinvoice_xpath::{
 };
 
 use super::{Check, GapReason, Rule, Schematron, Severity, Skipped, SourceCount};
-use crate::tree::{attribute, elements, has_text, unknown_attributes};
+use crate::tree::{MAX_FILE_BYTES, attribute, elements, has_text, unknown_attributes};
 use crate::{Problem, ProblemKind};
 
 const SCHEMATRON: &str = "http://purl.oclc.org/dsdl/schematron";
-const MAX_FILE_BYTES: usize = 64_000_000;
 /// For reading the guideline identifiers from a code list.
 const GUIDELINE_STEPS: u64 = 10_000_000;
 /// The end of the context that selects the guideline identifier of an invoice.

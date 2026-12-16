@@ -10,6 +10,14 @@ publish.workspace = true
 
 [dependencies]
 strictinvoice-xml.workspace = true
+sha2 = { version = "0.11.3", default-features = false }
+# Reads with zlib-rs, which is written in Rust. No other compression method.
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [lints]
 workspace = true
+
+# Prints SKIPPED without the official package, which the test harness hides.
+[[test]]
+name = "official_archive"
+harness = false

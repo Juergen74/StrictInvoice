@@ -686,3 +686,19 @@ fn damaged_rules_never_succeed_silently() {
         }
     }
 }
+
+#[test]
+fn a_file_of_more_than_16_mb_is_refused() {
+    let name = "zoo.sch";
+    let rules = schema("<pattern><rule context='a'><assert test='b'/></rule></pattern>");
+    let mut files = files(&[(name, &rules)]);
+    let rules = files.get_mut(name).expect("the rules");
+    rules.resize(16_000_000, b' ');
+    assert!(Schematron::compile(name, &files).is_ok());
+    files.get_mut(name).expect("the rules").push(b' ');
+    let problems = Schematron::compile(name, &files).expect_err("too large");
+    assert!(
+        matches!(problems.as_slice(), [it] if matches!(it.kind, ProblemKind::Unreadable(_))),
+        "{problems:?}"
+    );
+}
