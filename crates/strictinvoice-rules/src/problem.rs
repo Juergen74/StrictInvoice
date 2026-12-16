@@ -32,12 +32,18 @@ impl fmt::Display for Problem {
         if let Some(position) = &self.position {
             write!(f, "{}:{}:", position.line, position.column)?;
         }
-        match &self.kind {
-            ProblemKind::Unsupported(construct) => write!(f, " {construct} is not supported"),
-            ProblemKind::Invalid(message) => write!(f, " {message}"),
-            ProblemKind::MissingFile(name) => write!(f, " the file {name} is missing"),
-            ProblemKind::Internal(message) => write!(f, " internal error: {message}"),
-            ProblemKind::Unreadable(message) => write!(f, " cannot be read: {message}"),
+        write!(f, " {}", self.kind)
+    }
+}
+
+impl fmt::Display for ProblemKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unsupported(construct) => write!(f, "{construct} is not supported"),
+            Self::Invalid(message) => f.write_str(message),
+            Self::MissingFile(name) => write!(f, "the file {name} is missing"),
+            Self::Internal(message) => write!(f, "internal error: {message}"),
+            Self::Unreadable(message) => write!(f, "cannot be read: {message}"),
         }
     }
 }

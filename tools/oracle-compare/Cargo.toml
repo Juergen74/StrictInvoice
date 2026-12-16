@@ -13,5 +13,12 @@ publish.workspace = true
 name = "official_package"
 harness = false
 
+[[test]]
+name = "end_to_end"
+harness = false
+
+[dependencies]
+strictinvoice.workspace = true
+
 [lints]
 workspace = true

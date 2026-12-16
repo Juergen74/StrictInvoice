@@ -22,6 +22,7 @@ publish = false
 # The allowed edges are listed in docs/ARCHITECTURE.md section 4 and enforced by
 # tools/layer-check and deny.toml.
 [workspace.dependencies]
+strictinvoice = { path = "crates/strictinvoice" }
 strictinvoice-package = { path = "crates/strictinvoice-package" }
 strictinvoice-rules = { path = "crates/strictinvoice-rules" }
 strictinvoice-xpath = { path = "crates/strictinvoice-xpath" }

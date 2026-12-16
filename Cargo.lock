@@ -246,6 +246,9 @@ dependencies = [
 [[package]]
 name = "oracle-compare"
 version = "0.0.0"
+dependencies = [
+ "strictinvoice",
+]
 
 [[package]]
 name = "proc-macro2"

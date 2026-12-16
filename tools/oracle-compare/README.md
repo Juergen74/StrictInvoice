@@ -1,8 +1,10 @@
 # oracle-compare
 
 Runs the official validation files on the official examples, and compares the
-results with a recorded baseline. Development only. There is no StrictInvoice
-validator yet, so the baseline describes the official process alone.
+results with a recorded baseline. The baseline describes the official process
+alone. The test `end_to_end` compares StrictInvoice with that process, for the
+EN 16931 examples and about 8,100 altered copies of them. If Saxon stops with an
+error, it compares only the category of the result. Development only.
 
 | Variable | Meaning |
 |---|---|
@@ -17,9 +19,9 @@ cargo test -p oracle-compare
 ```
 
 `check` fails on any difference. `record` writes the baseline again, but only if
-the 57 examples and the documented counts still hold. The test does the check
-twice. Without the first variable it prints `SKIPPED`; with it, a missing Saxon
+the 57 examples and the documented counts still hold. The test `official_package`
+does the check twice. Without the first variable it prints `SKIPPED`; with it, a missing Saxon
 or Java is a failure.
 
-The ZIP is read in memory. The baseline holds names, hashes, counts and rule
+The ZIP is read in memory, and altered copies are never written to disk. The baseline holds names, hashes, counts and rule
 IDs, never package content.

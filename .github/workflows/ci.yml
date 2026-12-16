@@ -3,8 +3,8 @@ name: CI
 # GitHub-hosted runners only. The weekly run catches new stable lints, new
 # advisories and toolchain changes between pushes.
 #
-# The official ZUGFeRD package is never available here, so the test
-# `official_package` prints SKIPPED. Run it locally (tools/oracle-compare).
+# The official ZUGFeRD package is never available here, so the tests that need it
+# print SKIPPED. Run them locally (tools/oracle-compare).
 on:
   push:
     branches: [main]

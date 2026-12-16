@@ -1,6 +1,7 @@
 # StrictInvoice public API design
 
-**Status:** proposal of 2026-12-16. Illustrative signatures, not existing code.
+**Status:** implemented with M8 on 2026-12-16. The signatures are shortened; the
+documentation in the code is complete.
 Only the crate `strictinvoice` is public. No inner or external type appears here.
 
 ## 1. Ordinary use
@@ -65,6 +66,7 @@ pub struct ProfileInfo { /* private */ }
 impl ProfileInfo {
     pub fn id(&self) -> &ProfileId;
     pub fn aliases(&self) -> &[ProfileId];
+    pub fn is_identified(&self) -> bool;         // the IDs come from the rules
     pub fn title(&self) -> Option<&str>;         // as written in the package
     pub fn availability(&self) -> Availability;
     pub fn problems(&self) -> &[ProfileProblem]; // empty only for Ready
@@ -75,9 +77,20 @@ impl ProfileInfo {
 pub enum Availability { Ready, Partial, Unavailable }
 ```
 
-A `ProfileProblem` is a compilation problem of the package. It gives the feature,
-file, line and original text. It is not a gap and never appears in a report.
-`availability()` is derived from the problems, so the two cannot disagree.
+A `ProfileProblem` is a compilation problem of the package. It gives the kind, a
+message that names the feature, file, position, and up to 200 characters of the
+line. It is not a gap. A gap with the reason `Unsupported` can refer to it.
+`availability()` is derived from the problems and the compiled files, so they
+cannot disagree.
+
+- `Unavailable` means that the rules or the schema could not be compiled at all.
+  It also holds for a profile with more than one Schematron file, because it is
+  not known which one applies, and for one with too many assertions. In the last
+  case nothing is compiled, so its ID is the path of its folder.
+- `profile()` gives `None` for an ID that two profiles claim. `profiles()` still
+  shows both.
+- An ID in the package that is empty, or has control characters or outer white
+  space, is a problem of the profile.
 
 ## 3. Loading
 
@@ -158,7 +171,11 @@ pub enum NotExecutedReason { XmlNotParsed, XsdFailed, XsdIncomplete }
 | `severity` | Error, or warning when the package says `warning` |
 | `message` | Text from the package, or StrictInvoice's own for XML and XSD |
 | `location` | Byte span, line, column, and node path with namespaces |
-| `source` | File, line, and original expression or schema component |
+| `source` | File, position, and original expression or schema component |
+
+The node path is an XPath such as `/Q{urn:a}Invoice[1]/Q{urn:a}Line[2]/@unit`.
+XML and XSD findings have fixed IDs such as `SI-XML-NOT-WELL-FORMED` and
+`SI-XSD-UNEXPECTED-ELEMENT`.
 
 A generated rule ID is `SI-` and a 64-bit hash of the context and test text, so
 reordering the file does not change it. It is different for each of the 872
@@ -180,19 +197,19 @@ pub enum GapScope {
     Profile,                   // at most one; the profile is Partial
     Stage(Stage),              // at most one per stage
     Placement(PlacementRef),   // pattern, rule where it stopped, element
-    Check(CheckRef),           // rule, assertion, element
-    XsdNode(NodeRef),          // element or attribute the XSD could not decide
+    Check(CheckRef, Location), // rule, assertion, element
+    XsdNode(Location),         // element or attribute the XSD could not decide
 }
 
 #[non_exhaustive]
 pub enum GapReason {
     ProfilePartial,
     NotExecuted(NotExecutedReason),
-    Unsupported(UnsupportedFeature),   // language, feature name, source position
-    MissingResource(ResourceName),
-    DynamicError(DynamicError),        // code and detail
-    LimitReached(LimitKind),
-    Internal(InternalError),
+    Unsupported(UnsupportedFeature),   // name, and the ProfileProblem if known
+    MissingResource(String),           // name of the code list
+    DynamicError(DynamicError),        // code and message
+    LimitReached(&'static str),        // names the limit
+    Internal(String),
 }
 ```
 
@@ -219,12 +236,13 @@ placement gaps are not part of it.
 
 | Accessor | Content |
 |---|---|
-| `package_release` | ZUGFeRD release, known with evidence, or unknown |
-| `schema_version` | Factur-X version, known with evidence, or unknown |
-| `release_date`, `effective_date` | When the package states them |
-| `archive_sha256` | Absent for a folder |
-| `resource_set_sha256` | Always present |
-| `resources` | Path, role and SHA-256 of each file used by the profile |
+| `package().release` | ZUGFeRD release, known with evidence, or unknown |
+| `package().archive_sha256` | Absent for a folder |
+| `package().unused_folders` | Folders with schemas, but without rules |
+| `profile().schema_version` | Factur-X version, known with evidence, or unknown |
+| `profile().release_date`, `effective_date` | When the package states them |
+| `profile().resource_set_sha256` | Always present |
+| `profile().resources` | Path, role and SHA-256 of each file of the profile |
 | `engine_version` | Version of StrictInvoice |
 
 ```rust
@@ -271,4 +289,5 @@ To keep it simple:
 Further rules:
 
 - `Display` text may change. Programs use types, IDs and reasons.
-- Order of findings is fixed: stage, then document order, then rule order.
+- Order of findings is fixed: stage, then document order, then rule order. Gaps of
+  the profile and the stages come before gaps of single elements.

@@ -12,6 +12,8 @@ use crate::tree::{MAX_FILE_BYTES, attribute, elements, has_text, unknown_attribu
 use crate::{Problem, ProblemKind};
 
 const SCHEMATRON: &str = "http://purl.oclc.org/dsdl/schematron";
+/// Assertions and reports in one file. `docs/ARCHITECTURE.md`, section 10.
+const MAX_ASSERTIONS: usize = 20_000;
 /// For reading the guideline identifiers from a code list.
 const GUIDELINE_STEPS: u64 = 10_000_000;
 /// The end of the context that selects the guideline identifier of an invoice.
@@ -53,6 +55,18 @@ pub(super) fn compile_within(
         return Err(vec![problem(Some(root.position()), kind)]);
     }
 
+    // Before any expression is compiled, because that is the expensive part.
+    let source = count(&document);
+    if source.checks > MAX_ASSERTIONS {
+        let first = checks(&document).nth(MAX_ASSERTIONS);
+        let construct = format!(
+            "a rule file with {} assertions, more than the limit of {MAX_ASSERTIONS},",
+            source.checks
+        );
+        let kind = ProblemKind::Unsupported(construct);
+        return Err(vec![problem(first.map(|node| node.position()), kind)]);
+    }
+
     let mut compiler = Compiler {
         file: name,
         files,
@@ -71,7 +85,7 @@ pub(super) fn compile_within(
         rules: compiler.rules,
         lists: lists.collect(),
         guidelines,
-        source: count(&document),
+        source,
         skipped: compiler.skipped,
         patterns: compiler.patterns,
         problems: compiler.problems,
@@ -109,6 +123,12 @@ fn count(document: &Document<'_>) -> SourceCount {
         }
     }
     source
+}
+
+/// The assertions and reports in document order.
+fn checks<'a>(document: &'a Document<'a>) -> impl Iterator<Item = Node<'a, 'a>> {
+    let nodes = document.root().descendants_or_self();
+    nodes.filter(|node| matches!(schematron_name(node), Some("assert" | "report")))
 }
 
 struct Compiler<'a> {

@@ -16,11 +16,10 @@ repository.
 
 ## Implementation
 
-There is **no validator** for invoices yet. `strictinvoice-xml` can read XML,
-`strictinvoice-xpath` can compile and evaluate expressions,
-`strictinvoice-rules` can check a document against an XSD and run Schematron
-rules on it, and `strictinvoice-package` can load a package. Nothing connects
-these parts yet. The crate `strictinvoice` contains no code.
+The crate `strictinvoice` loads a package and validates invoices. **This is
+checked against the official process for the profile EN 16931 only.** The other
+four profiles compile and can be selected, but their complete validation is not
+yet compared (M9). The limits are not yet tuned for hostile input (M10).
 
 | Area | Status |
 |---|---|
@@ -30,8 +29,8 @@ these parts yet. The crate `strictinvoice` contains no code.
 | XPath evaluation (M4) | Implemented |
 | XSD (M5) | Implemented |
 | Schematron (M6) | Implemented |
-| Package loader (M7) | Implemented, awaiting review |
-| Public API (M8) | Not yet implemented |
+| Package loader (M7) | Implemented |
+| Public API with EN 16931 (M8) | Implemented, awaiting review |
 | Remaining profiles (M9) | Not yet implemented |
 | Hardening (M10) | Not yet implemented |
 | XRechnung (M11) | Not yet implemented |
@@ -106,8 +105,7 @@ Made once with temporary programs that are not part of the repository:
 ### Not covered
 
 - Encodings other than UTF-8, and XML 1.1.
-- A repeatable comparison with Xerces on official files. `oracle-compare` may
-  use only the public crate, which has no API yet.
+- A repeatable comparison of the node model with Xerces on official files.
 
 ## M3 in detail
 
@@ -269,7 +267,7 @@ identifier is found in each.
 
 ### Tests in the repository
 
-- 22 tests use rules and documents written for this project. They cover the first
+- 23 tests use rules and documents written for this project. They cover the first
   match in a pattern, variables, warnings, generated IDs, identifiers, each row
   of the gap table that concerns Schematron, and every unsupported construct.
 - 9 tests break an invariant on purpose, check the limit of findings with a small
@@ -339,3 +337,61 @@ without it, as in CI.
   changes that, the hash changes. No official file that is read has such a name.
 - Windows. Nothing was run there. Testing it is part of M10.
 - Profiles and their availability, which need the compiled rules (M8).
+
+## M8 in detail
+
+`strictinvoice` has the API of [API_DESIGN.md](API_DESIGN.md). It loads a package,
+compiles every profile, runs XML, XSD and Schematron in this order, and makes a
+report with failures, warnings, gaps, stages, numbers and provenance.
+
+- Profiles come only from the package. A fault in one does not affect another.
+- `Valid` needs a profile that is ready, all three stages succeeded, and no gap.
+  Status and completeness are calculated from these and not stored.
+- A result that cannot be shown in the report, or numbers that do not add up,
+  give a gap with the reason `Internal`.
+- The limit of 20,000 assertions for each profile is now enforced. They are
+  counted before any expression is compiled, and the profile is `Unavailable`.
+
+### Tests in the repository
+
+23 tests use packages and invoices written for this project. They cover:
+
+- an additional, unknown profile, without a change in the code
+- broken profiles beside one that stays ready
+- a partial profile, which never gives `Valid`, also if the unsupported rule does
+  not match the invoice
+- a schema violation, which gives `Invalid`, not complete, rules not executed
+- each row of the table in ARCHITECTURE.md, section 8, the limits, the order and
+  the places of findings, and 5,000 damaged invoices with consistent reports
+
+### Comparison with the official process
+
+`end_to_end` in `tools/oracle-compare` runs Xerces and Saxon-HE on the 25 EN 16931
+examples and on altered copies, made in memory. Each element is removed once, and
+its value is changed or the element is repeated once.
+
+| Official result | Invoices | StrictInvoice |
+|---|---|---|
+| Valid XML that fits the schema | 3,946, of them 1,582 with errors or warnings of the rules | Equal status, rules fired, firings, checks, and ID and place of each error and warning |
+| Schema violations | 4,113 | Equal verdict, rules not executed |
+| Not well-formed | 75 | Equal verdict |
+
+No invoice made Saxon stop with an error. If that happens, for example with
+another package, the test compares only the category: StrictInvoice must have a
+gap for an error and must not give `Valid`. The error code and place are not
+compared. One-off comparisons in M4 and M6 did compare error codes.
+
+It needs the official ZIP, Saxon-HE and Java, takes about two and a half minutes,
+and prints SKIPPED without the ZIP, as in CI.
+
+### Speed
+
+Release build on an x86-64 Mac: the official package loads and compiles in 0.2 s,
+and E05_01 is validated in 0.01 s. An invoice with 400,000 schema violations takes
+1.6 s. One made to be slow, with 150,000 notes, stops at the step limit after 33 s.
+
+### Not covered
+
+- The other four profiles from loading to the report (M9).
+- The place of schema violations in this comparison. It was compared in M5.
+- `xsi:type`, which makes a report incomplete.

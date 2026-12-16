@@ -89,7 +89,7 @@ No external type appears in a signature of another workspace crate.
 | Tool | Purpose | May depend on |
 |---|---|---|
 | `tools/layer-check` | Asserts the edge lists in this section | no workspace crate |
-| `tools/oracle-compare` | Records the results of Saxon-HE and Xerces; later compares StrictInvoice with them | `strictinvoice` |
+| `tools/oracle-compare` | Records the results of Saxon-HE and Xerces, and compares StrictInvoice with them | `strictinvoice` |
 | `tools/test-package` | Builds small packages written for this project | no workspace crate |
 
 ### Enforcement
