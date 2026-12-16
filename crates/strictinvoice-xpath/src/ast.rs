@@ -135,6 +135,46 @@ pub(crate) enum Kind {
 }
 
 impl Expr {
+    /// Calls the function for this expression and for all inside it.
+    pub(crate) fn visit<'e>(&'e self, found: &mut impl FnMut(&'e Self)) {
+        found(self);
+        match self {
+            Self::Integer(_)
+            | Self::Decimal(_)
+            | Self::String(_)
+            | Self::ContextItem
+            | Self::Variable(_) => {}
+            Self::Sequence(items) | Self::Or(items) | Self::And(items) | Self::Call(_, items) => {
+                items.iter().for_each(|item| item.visit(found));
+            }
+            Self::Arithmetic(first, rest) => {
+                first.visit(found);
+                rest.iter().for_each(|(_, operand)| operand.visit(found));
+            }
+            Self::General(_, left, right) | Self::Value(_, left, right) => {
+                left.visit(found);
+                right.visit(found);
+            }
+            Self::Bind(_, values, _, body) => {
+                values.iter().for_each(|value| value.visit(found));
+                body.visit(found);
+            }
+            Self::CastAsBoolean(value) => value.visit(found),
+            Self::Filter(value, predicates) => {
+                value.visit(found);
+                visit_predicates(predicates, found);
+            }
+            Self::Path(_, steps) => {
+                for step in steps {
+                    match step {
+                        Step::Axis(_, _, predicates) => visit_predicates(predicates, found),
+                        Step::Expr(expr) => expr.visit(found),
+                    }
+                }
+            }
+        }
+    }
+
     /// `scope` gives the kinds of the variables where this expression stands.
     pub(crate) fn kind(&self, scope: &[(String, Kind)]) -> Kind {
         match self {
@@ -165,6 +205,14 @@ impl Expr {
                 Some(Step::Expr(expr)) => expr.kind(scope),
                 _ => Kind::Nodes,
             },
+        }
+    }
+}
+
+fn visit_predicates<'e>(predicates: &'e [Predicate], found: &mut impl FnMut(&'e Expr)) {
+    for predicate in predicates {
+        if let Predicate::Condition(expr) = predicate {
+            expr.visit(found);
         }
     }
 }

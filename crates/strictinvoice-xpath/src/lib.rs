@@ -10,12 +10,14 @@ mod evaluate;
 mod lexer;
 mod parser;
 mod pattern;
+mod selector;
 mod value;
 
 use std::collections::BTreeMap;
 use std::fmt;
 
 pub use evaluate::{Budget, DynamicContext};
+pub use selector::Selector;
 pub use value::Value;
 
 /// What an expression may refer to.
@@ -47,9 +49,46 @@ impl Expression {
     /// compiling.
     pub fn evaluate<'a>(
         &'a self,
-        context: &DynamicContext<'a>,
+        context: &DynamicContext<'_, 'a>,
     ) -> Result<Value<'a>, EvaluationError> {
         evaluate::evaluate(&self.tree, context)
+    }
+
+    /// The file names in the calls of `document()`.
+    pub fn documents(&self) -> Vec<&str> {
+        let mut names = Vec::new();
+        self.tree.visit(&mut |expr| {
+            if let ast::Expr::Call(ast::Function::Document(name), _) = expr {
+                names.push(name.as_str());
+            }
+        });
+        names
+    }
+
+    /// The paths that start with `document()` and end with a condition, each
+    /// without its last conditions. For a test that looks up a value in a code
+    /// list, this selects the whole list.
+    pub fn document_lists(&self) -> Vec<Self> {
+        let mut lists = Vec::new();
+        self.tree.visit(&mut |expr| {
+            let ast::Expr::Path(start, steps) = expr else {
+                return;
+            };
+            let first = match steps.first() {
+                Some(ast::Step::Expr(first)) => first,
+                _ => return,
+            };
+            let mut steps = steps.clone();
+            if matches!(first, ast::Expr::Call(ast::Function::Document(_), _))
+                && let Some(ast::Step::Axis(_, _, predicates)) = steps.last_mut()
+                && !predicates.is_empty()
+            {
+                predicates.clear();
+                let tree = ast::Expr::Path(*start, steps);
+                lists.push(Self { tree });
+            }
+        });
+        lists
     }
 }
 

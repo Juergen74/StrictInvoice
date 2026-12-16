@@ -18,8 +18,9 @@ repository.
 
 There is **no validator** for invoices yet. `strictinvoice-xml` can read XML,
 `strictinvoice-xpath` can compile and evaluate expressions, and
-`strictinvoice-rules` can check a document against an XSD. The other two library
-crates contain no code, only their names, purposes and documented dependencies.
+`strictinvoice-rules` can check a document against an XSD and run Schematron
+rules on it. Nothing connects these parts yet. The other two library crates
+contain no code, only their names, purposes and documented dependencies.
 
 | Area | Status |
 |---|---|
@@ -27,8 +28,8 @@ crates contain no code, only their names, purposes and documented dependencies.
 | XML core (M2) | Implemented |
 | XPath compilation (M3) | Implemented |
 | XPath evaluation (M4) | Implemented |
-| XSD (M5) | Implemented, awaiting review |
-| Schematron (M6) | Not yet implemented |
+| XSD (M5) | Implemented |
+| Schematron (M6) | Implemented, awaiting review |
 | Package loader (M7) | Not yet implemented |
 | Public API (M8) | Not yet implemented |
 | Remaining profiles (M9) | Not yet implemented |
@@ -192,7 +193,7 @@ evaluating the same path again would help, and belongs to hardening (M10).
 
 ### Not covered
 
-- Rule placement, accounting and reports (M6).
+- Reports (M8).
 - A repeatable comparison with Saxon on official files in the repository.
 
 ## M5 in detail
@@ -247,3 +248,50 @@ release build on an x86-64 Mac.
 - `xsi:type`, facets and every construct listed as not used.
 - A second opinion from libxml2.
 - A repeatable comparison with Xerces in the repository.
+
+## M6 in detail
+
+The module `schematron` in `strictinvoice-rules` compiles a rule file with its
+code lists, given as bytes by name, and runs the rules on a document. A new type
+in `strictinvoice-xpath`, `Selector`, tests a rule context for one element.
+
+- A context that can select anything but elements is refused. So is every
+  construct that VALIDATION_REQUIREMENTS.md, section 2, does not list, each with
+  file, line and column. With any problem, no document can be valid.
+- Placements, checks and gaps are counted as ARCHITECTURE.md, section 8,
+  describes. The invariants are checked after every run, and a fault prevents
+  success.
+- The guideline identifiers of a profile are read from its rules and code list.
+  If that fails, the reason is a problem of the profile.
+
+**The rules of all five profiles compile without a problem**, and a guideline
+identifier is found in each.
+
+### Tests in the repository
+
+- 21 tests use rules and documents written for this project. They cover the first
+  match in a pattern, variables, warnings, generated IDs, identifiers, each row
+  of the gap table that concerns Schematron, and every unsupported construct.
+- 9 tests break an invariant on purpose, check the limit of findings with a small
+  value, or make the reading of the guideline identifiers fail.
+- 7 tests cover `Selector`. One compares it with the path evaluation of M4.
+- `official_rules` runs the official rules on the 57 Factur-X examples. Rules
+  fired, 21,321 checks and failures **equal the recorded official baseline**. It
+  needs `STRICTINVOICE_ZUGFERD_FOLDER` and prints SKIPPED without it, as in CI.
+
+### Comparison with Saxon
+
+Made once with temporary programs that are not part of the repository. They
+compared, for every rule, the firings, each failure and each gap.
+
+| Input | Result |
+|---|---|
+| The 57 Factur-X examples | Equal |
+| 1,200 randomly damaged examples | Equal, apart from the 8 checks known from M4 and 5 contexts with an XPath error. There Saxon loses the whole rule, and StrictInvoice one element |
+
+### Not covered
+
+- The profile and stage gaps that depend on other stages, and reports (M8).
+- Limits for hostile rule files. The time for finding rules grows with rules
+  times elements, and is not part of the step limit (M10).
+- Speed. It is that of M4.

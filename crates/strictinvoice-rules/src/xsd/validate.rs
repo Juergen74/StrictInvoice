@@ -3,8 +3,8 @@ use std::fmt;
 use strictinvoice_xml::{Document, Node, NodeKind};
 
 use super::model::{Attribute, Component, Content, ExpandedName, Particle, TypeRef};
-use super::simple::is_space;
 use super::{Schema, SimpleType};
+use crate::tree::{elements, has_text};
 
 const INSTANCE: &str = "http://www.w3.org/2001/XMLSchema-instance";
 
@@ -287,8 +287,7 @@ impl<'a> Validator<'a> {
     }
 
     fn no_text(&mut self, element: Node<'a, 'a>) -> bool {
-        let mut texts = element.children().filter(|it| it.kind() == NodeKind::Text);
-        let found = texts.any(|text| !text.string_value().chars().all(is_space));
+        let found = has_text(&element);
         if found {
             self.violation(element, ViolationKind::UnexpectedText);
         }
@@ -405,11 +404,6 @@ fn inside(element: &Node<'_, '_>) -> usize {
     let below = below.filter(|node| node.kind() == NodeKind::Element);
     let all: usize = below.map(|node| 1 + node.attributes().count()).sum();
     all - 1
-}
-
-fn elements<'a>(node: &Node<'a, 'a>) -> impl Iterator<Item = Node<'a, 'a>> + use<'a> {
-    let children = node.children();
-    children.filter(|child| child.kind() == NodeKind::Element)
 }
 
 fn instance_name<'a>(attribute: &Node<'a, 'a>) -> Option<&'a str> {

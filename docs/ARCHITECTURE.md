@@ -181,8 +181,9 @@ five profiles of 2.5.2.
 
 `strictinvoice-rules` reads the identifiers from the compiled rule, and the
 facade builds the profile list. A new profile therefore needs no source change.
-If no identifier can be read, the profile gets an ID made from its file path and
-is marked as unidentified.
+If no rule has such a code list, the profile gets an ID made from its file path
+and is marked as unidentified. If there is one but it cannot be read, or it is
+empty, that is also a compilation problem, and the profile is `Partial`.
 
 ## 7. Execution policy
 
@@ -300,7 +301,7 @@ element.
 ### Invariants
 
 Checked on every run. A violation is an internal error: it is reported as a
-stage gap and prevents `Valid`.
+stage gap and prevents `Valid`. A fault in the first one is also a problem of the profile.
 
 1. **Source** (at loading): assertions and reports counted in the raw file =
    compiled + unsupported. The same holds for rules and patterns.
