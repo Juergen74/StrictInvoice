@@ -327,6 +327,7 @@ Verified.
 |---|---|---|---|---|---|
 | `element` | 32 | 97 | 118 | 160 | 280 |
 | `complexType` (without a name) | 22 (1) | 43 (2) | 52 (2) | 63 (3) | 85 (3) |
+| Empty `complexType` | 1 | 0 | 0 | 0 | 0 |
 | `sequence` | 13 | 26 | 34 | 41 | 54 |
 | `choice`, one branch each | 1 | 2 | 2 | 3 | 3 |
 | `simpleContent` with `extension` | 7 | 15 | 16 | 19 | 28 |
@@ -336,6 +337,8 @@ Verified.
 | `maxOccurs="2"` | 2 | 2 | 2 | 2 | 3 |
 | `import` | 5 | 5 | 5 | 5 | 5 |
 
+- The empty type is that of `ApplicableHeaderTradeDelivery` in MINIMUM. Such an
+  element may contain comments, but no text, not even white space.
 - The only global element is `CrossIndustryInvoice`.
 - Occurrence limits are set on elements only, never on groups.
 - Not used: `include`, `redefine`, `all`, `any`, `anyAttribute`, `group`,
@@ -431,6 +434,11 @@ Children are matched by namespace and name against `sequence` in order. Each
 position has one possible element, so no backtracking is needed. **Decision:** an
 ambiguous model is unsupported.
 
+After a violation, the next children are matched from the same place on. An
+element that fits nowhere behind that place is unexpected, and its inside is
+undecided. Xerces reports only the first structural error of each parent, so it
+confirms which parents are wrong, but not every child.
+
 ## 7. Code lists
 
 Verified. Form: `codedb/cl[@id]/enumeration[@value]`.
@@ -465,7 +473,15 @@ Known differences, by decision:
 2. StrictInvoice turns a dynamic error into one gap. Saxon stops.
 3. StrictInvoice follows the namespace standard and refuses names such as `:a`
    and processing instruction targets with a colon. Xerces accepts them.
-4. StrictInvoice accepts the name characters of XML 1.0, fifth edition. Xerces
+4. An element with a simple value that contains another element gives one
+   violation here. Xerces can also report the text around that element. In an
+   element of an empty type it is the reverse.
+5. StrictInvoice leaves an element with `xsi:type` undecided. Xerces follows the
+   type.
+6. One element may appear twice in a content model under two names of the same
+   built-in type. Xerces refuses such a schema. The result is the same for both
+   names, and no official schema does this.
+7. StrictInvoice accepts the name characters of XML 1.0, fifth edition. Xerces
    follows an older edition and refuses some of them.
 
 All 57 Factur-X examples pass their XSD and have no error-level failure. X10 and

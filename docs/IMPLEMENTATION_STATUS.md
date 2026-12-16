@@ -16,18 +16,18 @@ repository.
 
 ## Implementation
 
-There is **no validator**. `strictinvoice-xml` can read XML, and
-`strictinvoice-xpath` can compile and evaluate expressions. The other
-three library crates contain no code, only their names, purposes and documented
-dependencies.
+There is **no validator** for invoices yet. `strictinvoice-xml` can read XML,
+`strictinvoice-xpath` can compile and evaluate expressions, and
+`strictinvoice-rules` can check a document against an XSD. The other two library
+crates contain no code, only their names, purposes and documented dependencies.
 
 | Area | Status |
 |---|---|
 | Workspace and tooling (M1) | Implemented |
 | XML core (M2) | Implemented |
 | XPath compilation (M3) | Implemented |
-| XPath evaluation (M4) | Implemented, awaiting review |
-| XSD (M5) | Not yet implemented |
+| XPath evaluation (M4) | Implemented |
+| XSD (M5) | Implemented, awaiting review |
 | Schematron (M6) | Not yet implemented |
 | Package loader (M7) | Not yet implemented |
 | Public API (M8) | Not yet implemented |
@@ -194,3 +194,56 @@ evaluating the same path again would help, and belongs to hardening (M10).
 
 - Rule placement, accounting and reports (M6).
 - A repeatable comparison with Saxon on official files in the repository.
+
+## M5 in detail
+
+The module `xsd` in `strictinvoice-rules` compiles the schema files of a profile,
+given as bytes by name, and validates a document against them.
+
+- A construct that is not in VALIDATION_REQUIREMENTS.md, section 6.1, is named
+  with file, line and column. Only the elements that depend on it are undecided,
+  but no document can then be valid.
+- A violation names the node and the schema component with its file and line.
+  Validation continues after it.
+- Every element and attribute is counted once as valid, violating or undecided.
+  The total comes from a separate walk over the document.
+
+**The schemas of all five profiles compile without a problem.**
+
+### Tests in the repository
+
+26 tests use schemas and documents written for this project. They cover each
+supported construct, each unused construct by name, every row of sections 6.4
+and 6.5, the accounting, imports and wrong schemas. One test damages a document
+and a schema in several thousand ways and expects a result without a panic.
+
+`official_schemas` compiles the five official schemas and validates the 57
+Factur-X examples: 11,366 elements and attributes, all valid. It needs
+`STRICTINVOICE_ZUGFERD_FOLDER`, and prints SKIPPED without it, as in CI.
+
+### Comparison with Xerces
+
+Made once with temporary programs that are not part of the repository. They
+compared the verdict, and the kind and element of each violation. A wrong
+structure counts for the parent, because Xerces reports it only once for each.
+
+| Input | Result |
+|---|---|
+| The 57 Factur-X examples | All valid in both |
+| 63 values, among them every row of section 6.4, in each of the 190 kinds of leaf elements of the five profiles: 11,970 documents | Equal |
+| 20,000 randomly damaged examples, 4,000 for each profile | Equal, apart from 135 documents that are undecided because of `xsi:type`, and from known differences in place |
+| 4,000 random schemas with 8 documents each | Same verdict wherever Xerces accepts the schema. It refuses 1,903 of them. All but 9 are refused here too |
+
+No document was valid here and invalid in Xerces, or the other way round. The
+differences are explained in VALIDATION_REQUIREMENTS.md, section 8.
+
+### Speed
+
+An EXTENDED invoice with 5,000 lines (8.9 MB) is read and checked in 0.1 s, in a
+release build on an x86-64 Mac.
+
+### Not covered
+
+- `xsi:type`, facets and every construct listed as not used.
+- A second opinion from libxml2.
+- A repeatable comparison with Xerces in the repository.
