@@ -108,7 +108,7 @@ pub fn validate(&self, xml: &[u8], profile: &ProfileId) -> Result<ValidationRepo
 | Two profiles claim the same ID | `ValidateError::AmbiguousProfile` |
 | The profile is `Unavailable` | `ValidateError::ProfileUnavailable`, with the reason |
 | XML is not well-formed | `Ok`, status `Invalid` |
-| XML has a DTD, an unsupported encoding, or reaches a limit | `Ok`, status `Incomplete`: StrictInvoice refuses to read it, which proves nothing about the invoice |
+| XML has a DTD, an unsupported encoding, version or construct, or reaches a limit | `Ok`, status `Incomplete`: StrictInvoice refuses to read it, which proves nothing about the invoice |
 | Anything else | `Ok` with a report |
 
 The caller selects the profile. The invoice's own identifier is checked by the

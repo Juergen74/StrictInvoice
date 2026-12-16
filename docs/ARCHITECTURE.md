@@ -1,6 +1,7 @@
 # StrictInvoice architecture
 
-**Status:** proposal of 2026-12-16, after two reviews. No code exists. Companion documents: [API_DESIGN.md](API_DESIGN.md),
+**Status:** of 2026-12-16, after two reviews. What exists is recorded in
+IMPLEMENTATION_STATUS.md. Companion documents: [API_DESIGN.md](API_DESIGN.md),
 [VALIDATION_REQUIREMENTS.md](VALIDATION_REQUIREMENTS.md),
 [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) and
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
@@ -377,12 +378,30 @@ folder does not change the resource-set value. The inspected ZIP has SHA-256
 | ZIP entries; path depth | 5,000; 16 |
 | One rule, schema or code-list file | 16 MB |
 | Invoice size; nodes; depth | 50 MB; 1 million; 64 |
+| Attributes of one element; namespace declarations in scope | 256; 256 |
 | Assertions per profile | 20,000 |
 | Tokens; nesting per expression | 10,000; 64 |
 | Evaluation steps per invoice | 500 million |
 
 These are assumptions to be tuned by measurement. A load limit is a loading
 error. A limit reached during validation is a gap.
+
+### Reading XML
+
+`roxmltree` does not recurse on nested elements, but it has no limit on depth,
+its work grows with the square of the attributes of an element, and it copies
+the namespace declarations in scope. `strictinvoice-xml` therefore runs one
+linear pass over the markup first, which enforces the limits above. Attributes,
+namespace declarations, comments and processing instructions count as nodes.
+
+- The XML declaration is read by this crate, because the parser does not check
+  it and refuses some correct ones.
+- Namespace errors that the parser accepts are reported as not well-formed.
+- Three correct but very rare constructs are read wrongly by the parser and are
+  refused as unsupported, which gives `Incomplete`: a single CR in a text that
+  also has a reference, an attribute named `xmlns` with a prefix, and an element
+  with the prefix `xml`.
+- Comments and processing instructions are not nodes of the model.
 
 ## 11. Later: XRechnung
 

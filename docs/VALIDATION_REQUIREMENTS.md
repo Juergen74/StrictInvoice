@@ -441,6 +441,10 @@ Known differences, by decision:
 1. StrictInvoice does not run Schematron after an XSD failure. The oracle does.
    Compare Schematron results only on schema-valid invoices.
 2. StrictInvoice turns a dynamic error into one gap. Saxon stops.
+3. StrictInvoice follows the namespace standard and refuses names such as `:a`
+   and processing instruction targets with a colon. Xerces accepts them.
+4. StrictInvoice accepts the name characters of XML 1.0, fifth edition. Xerces
+   follows an older edition and refuses some of them.
 
 All 57 Factur-X examples pass their XSD and have no error-level failure. X10 and
 X15 each raise the warning BR-FXEXT-E-08rev.
