@@ -1,0 +1,43 @@
+# cargo-deny configuration. Run: cargo deny check
+# The same edges are asserted by tools/layer-check (docs/ARCHITECTURE.md section 4).
+# tools/layer-check/tests/cargo_deny.rs proves that forbidden edges are rejected.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
+# The workspace crates are unpublished and have no licence yet.
+private = { ignore = true }
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # Each workspace crate may be used only by the crates listed as wrappers.
+    { name = "strictinvoice", wrappers = ["oracle-compare"] },
+    { name = "strictinvoice-package", wrappers = ["strictinvoice"] },
+    { name = "strictinvoice-rules", wrappers = ["strictinvoice"] },
+    { name = "strictinvoice-xpath", wrappers = ["strictinvoice-rules"] },
+    { name = "strictinvoice-xml", wrappers = ["strictinvoice", "strictinvoice-package", "strictinvoice-rules", "strictinvoice-xpath"] },
+
+    # Each external crate is confined to one workspace crate.
+    { name = "roxmltree", wrappers = ["strictinvoice-xml"] },
+    { name = "bigdecimal", wrappers = ["strictinvoice-xpath"] },
+    { name = "regex", wrappers = ["strictinvoice-xpath"] },
+    { name = "zip", wrappers = ["strictinvoice-package"] },
+    { name = "sha2", wrappers = ["strictinvoice-package"] },
+
+    # Wrapping a C library is not allowed.
+    { name = "libxml" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

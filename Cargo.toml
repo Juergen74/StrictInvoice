@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/strictinvoice",
+    "crates/strictinvoice-package",
+    "crates/strictinvoice-rules",
+    "crates/strictinvoice-xpath",
+    "crates/strictinvoice-xml",
+    "tools/layer-check",
+    "tools/oracle-compare",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.95"
+repository = "https://github.com/Juergen74/StrictInvoice"
+publish = false
+
+# The allowed edges are listed in docs/ARCHITECTURE.md section 4 and enforced by
+# tools/layer-check and deny.toml.
+[workspace.dependencies]
+strictinvoice-package = { path = "crates/strictinvoice-package" }
+strictinvoice-rules = { path = "crates/strictinvoice-rules" }
+strictinvoice-xpath = { path = "crates/strictinvoice-xpath" }
+strictinvoice-xml = { path = "crates/strictinvoice-xml" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"

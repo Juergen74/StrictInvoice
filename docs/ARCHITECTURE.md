@@ -88,13 +88,15 @@ No external type appears in a signature of another workspace crate.
 | Tool | Purpose | May depend on |
 |---|---|---|
 | `tools/layer-check` | Asserts the edge lists in this section | no workspace crate |
-| `tools/oracle-compare` | Compares results with Saxon-HE and Xerces | `strictinvoice` |
+| `tools/oracle-compare` | Records the results of Saxon-HE and Xerces; later compares StrictInvoice with them | `strictinvoice` |
 | `tools/test-package` | Builds small packages written for this project | no workspace crate |
 
 ### Enforcement
 
 1. `tools/layer-check` reads `cargo metadata` and compares workspace **and**
    external edges with the exact lists above. Dev-dependencies are checked too.
+   Workspace edges must all exist. An external crate is added by the milestone
+   that first uses it; until then the check names it as not used yet.
 2. `deny.toml` lists each inner crate and each external crate above with its
    permitted `wrappers`, as in StrictPDF.
 3. CI runs both, with formatting, Clippy and tests. Each check gets a test that

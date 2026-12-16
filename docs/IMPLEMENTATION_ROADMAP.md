@@ -1,7 +1,7 @@
 # StrictInvoice implementation roadmap
 
-**Status:** proposal of 2026-12-16, awaiting implementation approval. What is
-actually done is recorded only in
+**Status:** of 2026-12-16. M1 is approved; each later milestone needs its own
+approval. What is actually done is recorded only in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ## Rules for every milestone

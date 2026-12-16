@@ -1,0 +1,15 @@
+[package]
+name = "strictinvoice-rules"
+description = "Compiles and runs Schematron and XSD for StrictInvoice."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+strictinvoice-xpath.workspace = true
+strictinvoice-xml.workspace = true
+
+[lints]
+workspace = true
