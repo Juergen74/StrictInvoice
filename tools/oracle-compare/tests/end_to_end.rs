@@ -120,7 +120,8 @@ fn compare(report: &ValidationReport, outcome: &str, official: &[&str]) -> Resul
         }
         "xsd-valid" if official[3].is_empty() => (ValidationStatus::Valid, [ok; 3]),
         "xsd-valid" => (ValidationStatus::Invalid, [ok, ok, failed]),
-        // The official process stopped at an error.
+        // Saxon stopped at an error. Only the category is compared, not the code
+        // or the place.
         "error" => {
             let mut gaps = report.gaps().iter().map(|gap| gap.reason());
             let has_error = gaps.any(|it| matches!(it, GapReason::DynamicError(_)));

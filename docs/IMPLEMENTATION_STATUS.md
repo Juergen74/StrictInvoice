@@ -267,7 +267,7 @@ identifier is found in each.
 
 ### Tests in the repository
 
-- 22 tests use rules and documents written for this project. They cover the first
+- 23 tests use rules and documents written for this project. They cover the first
   match in a pattern, variables, warnings, generated IDs, identifiers, each row
   of the gap table that concerns Schematron, and every unsupported construct.
 - 9 tests break an invariant on purpose, check the limit of findings with a small
@@ -349,7 +349,8 @@ report with failures, warnings, gaps, stages, numbers and provenance.
   Status and completeness are calculated from these and not stored.
 - A result that cannot be shown in the report, or numbers that do not add up,
   give a gap with the reason `Internal`.
-- The limit of 20,000 assertions for each profile is now enforced.
+- The limit of 20,000 assertions for each profile is now enforced. They are
+  counted before any expression is compiled, and the profile is `Unavailable`.
 
 ### Tests in the repository
 
@@ -374,6 +375,11 @@ its value is changed or the element is repeated once.
 | Valid XML that fits the schema | 3,946, of them 1,582 with errors or warnings of the rules | Equal status, rules fired, firings, checks, and ID and place of each error and warning |
 | Schema violations | 4,113 | Equal verdict, rules not executed |
 | Not well-formed | 75 | Equal verdict |
+
+No invoice made Saxon stop with an error. If that happens, for example with
+another package, the test compares only the category: StrictInvoice must have a
+gap for an error and must not give `Valid`. The error code and place are not
+compared. One-off comparisons in M4 and M6 did compare error codes.
 
 It needs the official ZIP, Saxon-HE and Java, takes about two and a half minutes,
 and prints SKIPPED without the ZIP, as in CI.

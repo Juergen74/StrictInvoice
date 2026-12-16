@@ -3,7 +3,8 @@
 Runs the official validation files on the official examples, and compares the
 results with a recorded baseline. The baseline describes the official process
 alone. The test `end_to_end` compares StrictInvoice with that process, for the
-EN 16931 examples and about 8,100 altered copies of them. Development only.
+EN 16931 examples and about 8,100 altered copies of them. If Saxon stops with an
+error, it compares only the category of the result. Development only.
 
 | Variable | Meaning |
 |---|---|

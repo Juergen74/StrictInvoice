@@ -799,9 +799,15 @@ fn more_than_20_000_assertions_are_refused() {
     let validator = with_rules("assertions", &many(20_001));
     let profile = &validator.profiles()[0];
     assert_eq!(profile.availability(), Availability::Unavailable);
-    assert!(
-        profile.problems()[0].message().contains("20001 assertions"),
-        "{profile:?}"
+    let [problem] = profile.problems() else {
+        panic!("{profile:?}");
+    };
+    assert!(problem.message().contains("20001 assertions"), "{problem}");
+    assert_eq!(problem.file(), Some("a/a.sch"));
+    // Nothing was compiled, so the rules name no identifier.
+    assert_eq!(
+        (profile.id().as_str(), profile.is_identified()),
+        ("a", false)
     );
 }
 

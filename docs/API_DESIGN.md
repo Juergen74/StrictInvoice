@@ -85,7 +85,8 @@ cannot disagree.
 
 - `Unavailable` means that the rules or the schema could not be compiled at all.
   It also holds for a profile with more than one Schematron file, because it is
-  not known which one applies, and for one with too many assertions.
+  not known which one applies, and for one with too many assertions. In the last
+  case nothing is compiled, so its ID is the path of its folder.
 - `profile()` gives `None` for an ID that two profiles claim. `profiles()` still
   shows both.
 - An ID in the package that is empty, or has control characters or outer white

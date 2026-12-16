@@ -702,3 +702,35 @@ fn a_file_of_more_than_16_mb_is_refused() {
         "{problems:?}"
     );
 }
+
+#[test]
+fn too_many_assertions_are_refused_before_any_expression_is_compiled() {
+    // Assertions and reports, one in each line, all with an unsupported function.
+    let many = |count: usize| {
+        let pair = "<assert test='last() = 1'/>\n<report test='last() = 2'/>\n";
+        let checks = pair.repeat(count / 2) + &"<assert test='last()'/>".repeat(count % 2);
+        schema(&format!(
+            "<pattern><rule context='//z:Cage[last()]'>\n{checks}</rule></pattern>"
+        ))
+    };
+    let compile = |text: &str| Schematron::compile("zoo.sch", &files(&[("zoo.sch", text)]));
+
+    // At the limit, each expression has its own problem, and the context too.
+    let schematron = compile(&many(20_000)).expect("within the limit");
+    assert_eq!(schematron.problems().len(), 20_001);
+
+    let text = many(20_001);
+    let problems = compile(&text).expect_err("more than the limit");
+    let [problem] = problems.as_slice() else {
+        panic!("{} problems", problems.len());
+    };
+    let expected = "a rule file with 20001 assertions, more than the limit of 20000,";
+    assert_eq!(problem.kind, ProblemKind::Unsupported(expected.into()));
+    assert_eq!(problem.file, "zoo.sch");
+    // The first one beyond the limit.
+    let position = problem.position.expect("a place");
+    assert_eq!(
+        text.get(position.byte..),
+        text.rfind("<assert").and_then(|at| text.get(at..))
+    );
+}

@@ -10,8 +10,6 @@ use strictinvoice_rules::{Problem, ProblemKind as Kind};
 
 use crate::{Position, ProfileProvenance};
 
-/// `docs/ARCHITECTURE.md`, section 10.
-const MAX_ASSERTIONS: usize = 20_000;
 /// Characters of a line that a problem quotes.
 const MAX_EXCERPT: usize = 200;
 
@@ -254,17 +252,13 @@ impl ProfileInfo {
                 "more than one Schematron file in a profile".into(),
             ))]),
         };
-        let (mut schematron, mut found) = match compiled {
+        let (schematron, mut found) = match compiled {
             Ok(schematron) => {
                 let found = schematron.problems().to_vec();
                 (Some(schematron), found)
             }
             Err(found) => (None, found),
         };
-        if let Some(it) = schematron.take_if(|it| it.source_checks() > MAX_ASSERTIONS) {
-            let construct = format!("a profile with {} assertions", it.source_checks());
-            found.push(whole(Kind::Unsupported(construct)));
-        }
 
         let mut ids = Vec::new();
         for text in schematron.iter().flat_map(Schematron::guidelines) {
