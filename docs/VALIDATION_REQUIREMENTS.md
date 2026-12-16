@@ -94,7 +94,7 @@ Not used: `if`, `idiv`, `mod`, `to`, unions, `intersect`, `except`,
 
 **Decision:** a construct that is not in the table is unsupported, also if it
 is close to a used one: `lt`, `gt`, `ge`, unary signs, other axes, node tests
-such as `text()`, double literals, comments, and other argument counts than in
+such as `text()`, double literals, comments, a value directly behind `//`, and other argument counts than in
 the package, except that `concat` takes any number from two. A type error that
 Saxon reports before the run, such as comparing a count with a string, is a
 dynamic error here (section 4.9).
@@ -198,9 +198,13 @@ The type of each pair decides how it is compared:
 - `round` sends halves upwards: 2.5 gives 3, and -2.5 gives -2.
 - `1 div 0` is the error `FOAR0001`. `1e0 div 0` is infinity.
 - `NaN` is not equal to itself.
-- **Decimal division** in Saxon keeps at least 18 fractional digits, rounded:
-  `100 div 3` gives 18 threes after the point. Longer exact inputs keep their
-  digits. **Decision:** reproduce this, because the standard leaves it open.
+- **Decimal division** in Saxon keeps at least 18 fractional digits:
+  `100 div 3` gives 18 threes after the point. The exact rule, read from its
+  byte code, is `18 + max(0, scale(a) - scale(b))` digits, with halves rounded
+  towards zero. The scale of an integer is 0, and a decimal loses its zeros at
+  the end first. **Decision:** reproduce this, because the standard leaves it
+  open. Not reproduced: if one of two integers is negative or very large, Saxon
+  also removes their zeros, which can give one more digit behind the 18th.
 
 ### 4.7 Double to decimal
 
@@ -236,6 +240,12 @@ The decimal type must hold 48 or more significant digits. A type limited to
   continue. Saxon stops the whole run instead.
 - `and` and `or` may be evaluated in either order by the standard.
   **Decision:** left to right, stopping early, the same on every run.
+- An empty first operand of an arithmetic operator or value comparison gives an
+  empty result, and the second one is not evaluated, as in Saxon.
+- Saxon finds the items of a general comparison one by one, and stops at the
+  first true pair. Here both sides are complete before the first pair. If a
+  later item has an invalid number, this gives a gap where Saxon gives true.
+  After a successful XSD stage, there is no such number.
 - An error in a rule context gives an undecided placement.
 - After a successful XSD stage, amounts and rates are valid decimals, so most
   conversion errors cannot occur. Still possible are two items where one is
@@ -255,6 +265,10 @@ The decimal type must hold 48 or more significant digits. A type limited to
 - `string-length` and `substring` count Unicode characters, not bytes.
 - `normalize-space` handles only space, tab, CR and LF. A no-break space stays.
 - `upper-case` uses the full Unicode mapping: `straße` becomes `STRASSE`.
+- `substring('a', 1.25, 1)` is `a`, because the start is rounded to 1. Saxon
+  gives an empty string, which is a fault there. The package uses whole numbers.
+- Saxon sometimes writes a double with one digit more than needed. It is the same
+  number, and the package never writes a double as text.
 
 ## 5. Regular expressions
 

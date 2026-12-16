@@ -2,15 +2,21 @@
 //!
 //! [`Expression::compile`] accepts only the constructs listed in
 //! docs/VALIDATION_REQUIREMENTS.md, section 3. Everything else is refused with
-//! its name and position. There is no evaluation yet.
+//! its name and position. [`Expression::evaluate`] gives a typed [`Value`] or
+//! an error with the code of the standard.
 
 mod ast;
+mod evaluate;
 mod lexer;
 mod parser;
 mod pattern;
+mod value;
 
 use std::collections::BTreeMap;
 use std::fmt;
+
+pub use evaluate::{Budget, DynamicContext};
+pub use value::Value;
 
 /// What an expression may refer to.
 #[derive(Debug, Clone, Copy)]
@@ -35,6 +41,15 @@ impl Expression {
     pub fn compile(source: &str, context: &StaticContext<'_>) -> Result<Self, CompileError> {
         let tree = parser::parse(source, context)?;
         Ok(Self { tree })
+    }
+
+    /// `context` must have a value for each variable that was in scope when
+    /// compiling.
+    pub fn evaluate<'a>(
+        &'a self,
+        context: &DynamicContext<'a>,
+    ) -> Result<Value<'a>, EvaluationError> {
+        evaluate::evaluate(&self.tree, context)
     }
 }
 
@@ -92,7 +107,36 @@ impl fmt::Display for CompileError {
 
 impl std::error::Error for CompileError {}
 
+/// Why an evaluation has no result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EvaluationError {
+    /// An error of the standard, such as `FORG0001` for an invalid number.
+    Dynamic { code: &'static str, message: String },
+    /// The text names the limit.
+    LimitReached(&'static str),
+}
+
+impl EvaluationError {
+    fn dynamic(code: &'static str, message: impl Into<String>) -> Self {
+        let message = message.into();
+        Self::Dynamic { code, message }
+    }
+}
+
+impl fmt::Display for EvaluationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Dynamic { code, message } => write!(f, "{code}: {message}"),
+            Self::LimitReached(limit) => write!(f, "limit reached: {limit}"),
+        }
+    }
+}
+
+impl std::error::Error for EvaluationError {}
+
 /// Nesting of one expression, and of groups in one regular expression.
 const MAX_NESTING: usize = 64;
 /// Tokens of one expression.
 const MAX_TOKENS: usize = 10_000;
+/// Items of one sequence. More than the nodes of the largest invoice.
+const MAX_ITEMS: usize = 2_000_000;

@@ -1,0 +1,578 @@
+//! Evaluation from left to right, the same on every run.
+
+use std::borrow::Cow;
+use std::cell::Cell;
+use std::collections::BTreeMap;
+
+use bigdecimal::BigDecimal;
+use strictinvoice_xml::{Document, Name, Node, NodeKind};
+
+use crate::ast::{Axis, Binder, Comparison, Expr, Function, NodeTest, Predicate, Start, Step};
+use crate::value::{self, Item, Value};
+use crate::{EvaluationError, MAX_ITEMS};
+
+type Result<T> = std::result::Result<T, EvaluationError>;
+
+/// What an expression can see while it is evaluated.
+#[derive(Debug, Clone, Copy)]
+pub struct DynamicContext<'a> {
+    pub node: Option<Node<'a, 'a>>,
+    /// Values in the order of [`StaticContext::variables`](crate::StaticContext).
+    pub variables: &'a [Value<'a>],
+    /// What `document()` returns, by file name.
+    pub documents: &'a BTreeMap<String, Document<'a>>,
+    pub budget: &'a Budget,
+}
+
+/// The work that is left for all evaluations that share it.
+///
+/// A step is about one node, one item, or one byte of text.
+#[derive(Debug)]
+pub struct Budget {
+    remaining: Cell<u64>,
+}
+
+impl Budget {
+    pub fn new(steps: u64) -> Self {
+        Self {
+            remaining: Cell::new(steps),
+        }
+    }
+
+    pub fn remaining(&self) -> u64 {
+        self.remaining.get()
+    }
+
+    fn spend(&self, steps: usize) -> Result<()> {
+        let steps = u64::try_from(steps).unwrap_or(u64::MAX);
+        let left = self.remaining.get().checked_sub(steps);
+        // Afterwards, nothing else runs either.
+        self.remaining.set(left.unwrap_or(0));
+        left.map(|_| ())
+            .ok_or(EvaluationError::LimitReached("evaluation steps"))
+    }
+}
+
+pub(crate) fn evaluate<'a>(expr: &'a Expr, context: &DynamicContext<'a>) -> Result<Value<'a>> {
+    let mut evaluator = Evaluator {
+        variables: context.variables.iter().map(Cow::Borrowed).collect(),
+        documents: context.documents,
+        budget: context.budget,
+    };
+    let items = evaluator.expr(expr, context.node.map(Item::Node).as_ref())?;
+    Ok(Value { items })
+}
+
+struct Evaluator<'a> {
+    variables: Vec<Cow<'a, Value<'a>>>,
+    documents: &'a BTreeMap<String, Document<'a>>,
+    budget: &'a Budget,
+}
+
+type Focus<'f, 'a> = Option<&'f Item<'a>>;
+
+impl<'a> Evaluator<'a> {
+    fn expr(&mut self, expr: &'a Expr, focus: Focus<'_, 'a>) -> Result<Vec<Item<'a>>> {
+        self.budget.spend(1)?;
+        let item = match expr {
+            Expr::Integer(digits) => Item::Integer(value::parse_decimal(digits)?),
+            Expr::Decimal(digits) => Item::Decimal(value::parse_decimal(digits)?),
+            Expr::String(text) => Item::String(Cow::Borrowed(text)),
+            Expr::ContextItem => required(focus)?.clone(),
+            Expr::Variable(number) => {
+                let variable = self.variables.get(*number).ok_or_else(|| {
+                    EvaluationError::dynamic("XPDY0002", "a variable has no value")
+                })?;
+                self.budget.spend(variable.items.len())?;
+                return Ok(variable.items.clone());
+            }
+            Expr::Sequence(members) => {
+                let mut items = Vec::new();
+                for member in members {
+                    let more = self.expr(member, focus)?;
+                    append(&mut items, more)?;
+                }
+                return Ok(items);
+            }
+            Expr::Or(operands) => Item::Boolean(self.any(operands, focus, true)?),
+            Expr::And(operands) => Item::Boolean(!self.any(operands, focus, false)?),
+            Expr::Arithmetic(first, rest) => return self.arithmetic(first, rest, focus),
+            Expr::General(comparison, left, right) => {
+                let left = self.atoms(left, focus)?;
+                let right = self.atoms(right, focus)?;
+                Item::Boolean(self.general(*comparison, &left, &right)?)
+            }
+            Expr::Value(comparison, left, right) => {
+                let Some(left) = self.optional(left, focus)? else {
+                    return Ok(Vec::new());
+                };
+                let Some(right) = self.optional(right, focus)? else {
+                    return Ok(Vec::new());
+                };
+                Item::Boolean(value::value_pair(*comparison, &left, &right)?)
+            }
+            Expr::Bind(binder, values, _, body) => return self.bind(*binder, values, body, focus),
+            Expr::CastAsBoolean(operand) => {
+                let operand = self.optional(operand, focus)?.ok_or_else(no_item)?;
+                Item::Boolean(operand.to_boolean()?)
+            }
+            Expr::Call(function, arguments) => return self.call(function, arguments, focus),
+            Expr::Filter(value, predicates) => {
+                let mut items = self.expr(value, focus)?;
+                for predicate in predicates {
+                    items = self.filter(items, predicate)?;
+                }
+                return Ok(items);
+            }
+            Expr::Path(start, steps) => return self.path(*start, steps, focus),
+        };
+        Ok(vec![item])
+    }
+
+    fn condition(&mut self, expr: &'a Expr, focus: Focus<'_, 'a>) -> Result<bool> {
+        let items = self.expr(expr, focus)?;
+        Value { items }.effective_boolean()
+    }
+
+    /// Whether any operand has this value. Stops at the first one.
+    fn any(&mut self, operands: &'a [Expr], focus: Focus<'_, 'a>, wanted: bool) -> Result<bool> {
+        for operand in operands {
+            if self.condition(operand, focus)? == wanted {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The items with the text of nodes in their place.
+    fn atoms(&mut self, expr: &'a Expr, focus: Focus<'_, 'a>) -> Result<Vec<Item<'a>>> {
+        let items = self.expr(expr, focus)?;
+        items.into_iter().map(|item| self.atom(item)).collect()
+    }
+
+    fn atom(&self, item: Item<'a>) -> Result<Item<'a>> {
+        if let Item::Node(node) = &item {
+            // Not more than the work to collect the text.
+            self.budget.spend(match node.kind() {
+                NodeKind::Document | NodeKind::Element => node.span().len(),
+                NodeKind::Attribute | NodeKind::Text => 1,
+            })?;
+        }
+        Ok(item.atomize())
+    }
+
+    /// At most one atomic value.
+    fn optional(&mut self, expr: &'a Expr, focus: Focus<'_, 'a>) -> Result<Option<Item<'a>>> {
+        let mut items = self.expr(expr, focus)?;
+        if items.len() > 1 {
+            let message = format!("expected one item, found {}", items.len());
+            return Err(EvaluationError::dynamic("XPTY0004", message));
+        }
+        items.pop().map(|item| self.atom(item)).transpose()
+    }
+
+    /// An optional string argument. Nothing is the empty string.
+    fn text(&mut self, expr: &'a Expr, focus: Focus<'_, 'a>) -> Result<Cow<'a, str>> {
+        let text = match self.optional(expr, focus)? {
+            Some(item) => item.expect_text()?,
+            None => Cow::Borrowed(""),
+        };
+        self.budget.spend(text.len())?;
+        Ok(text)
+    }
+
+    fn number(&mut self, expr: &'a Expr, focus: Focus<'_, 'a>) -> Result<Option<Item<'a>>> {
+        let item = self.optional(expr, focus)?;
+        item.map(Item::expect_number).transpose()
+    }
+
+    fn general(
+        &self,
+        comparison: Comparison,
+        left: &[Item<'a>],
+        right: &[Item<'a>],
+    ) -> Result<bool> {
+        for a in left {
+            self.budget.spend(right.len())?;
+            for b in right {
+                if value::general_pair(comparison, a, b)? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    fn arithmetic(
+        &mut self,
+        first: &'a Expr,
+        rest: &'a [(crate::ast::Arithmetic, Expr)],
+        focus: Focus<'_, 'a>,
+    ) -> Result<Vec<Item<'a>>> {
+        let Some(mut result) = self.number(first, focus)? else {
+            return Ok(Vec::new());
+        };
+        for (operator, operand) in rest {
+            let Some(operand) = self.number(operand, focus)? else {
+                return Ok(Vec::new());
+            };
+            result = value::arithmetic(*operator, &result, &operand)?;
+        }
+        Ok(vec![result])
+    }
+
+    fn bind(
+        &mut self,
+        binder: Binder,
+        values: &'a [Expr],
+        body: &'a Expr,
+        focus: Focus<'_, 'a>,
+    ) -> Result<Vec<Item<'a>>> {
+        let mut results = Vec::new();
+        let decided = self.bind_next(binder, values, body, focus, &mut results)?;
+        Ok(match binder {
+            Binder::For => results,
+            Binder::Some => vec![Item::Boolean(decided)],
+            Binder::Every => vec![Item::Boolean(!decided)],
+        })
+    }
+
+    /// Returns true if the rest cannot change the result any more.
+    fn bind_next(
+        &mut self,
+        binder: Binder,
+        values: &'a [Expr],
+        body: &'a Expr,
+        focus: Focus<'_, 'a>,
+        results: &mut Vec<Item<'a>>,
+    ) -> Result<bool> {
+        let Some((value, values)) = values.split_first() else {
+            return Ok(match binder {
+                Binder::For => {
+                    append(results, self.expr(body, focus)?)?;
+                    false
+                }
+                Binder::Some => self.condition(body, focus)?,
+                Binder::Every => !self.condition(body, focus)?,
+            });
+        };
+        for item in self.expr(value, focus)? {
+            self.variables.push(Cow::Owned(item.into()));
+            let decided = self.bind_next(binder, values, body, focus, results)?;
+            self.variables.pop();
+            if decided {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn filter(&mut self, items: Vec<Item<'a>>, predicate: &'a Predicate) -> Result<Vec<Item<'a>>> {
+        match predicate {
+            Predicate::Position(position) => {
+                let index = position.checked_sub(1);
+                let item = index.and_then(|index| items.into_iter().nth(index));
+                Ok(item.into_iter().collect())
+            }
+            Predicate::Condition(condition) => {
+                let mut kept = Vec::new();
+                for item in items {
+                    if self.condition(condition, Some(&item))? {
+                        kept.push(item);
+                    }
+                }
+                Ok(kept)
+            }
+        }
+    }
+
+    fn path(
+        &mut self,
+        start: Start,
+        steps: &'a [Step],
+        focus: Focus<'_, 'a>,
+    ) -> Result<Vec<Item<'a>>> {
+        let (mut current, steps) = match (start, steps) {
+            (Start::Root, _) => {
+                let root = context_node(required(focus)?)?.document().root();
+                (vec![Item::Node(root)], steps)
+            }
+            // Such a first step may not need a context item.
+            (Start::Context, [Step::Expr(expr), steps @ ..]) => {
+                let items = self.expr(expr, focus)?;
+                // A path returns its nodes in order, also if it has one step.
+                (document_order(items)?, steps)
+            }
+            (Start::Context, _) => (vec![required(focus)?.clone()], steps),
+        };
+        for step in steps {
+            let mut next = Vec::new();
+            for item in &current {
+                let found = match step {
+                    Step::Axis(axis, test, predicates) => {
+                        let node = context_node(item)?;
+                        let mut found = self.axis(node, *axis, test)?;
+                        for predicate in predicates {
+                            found = self.filter(found, predicate)?;
+                        }
+                        found
+                    }
+                    Step::Expr(expr) => self.expr(expr, Some(item))?,
+                };
+                append(&mut next, found)?;
+            }
+            // The result of one forward step is in order already.
+            let ordered = match step {
+                Step::Axis(Axis::Ancestor, ..) | Step::Expr(_) => false,
+                Step::Axis(..) => current.len() == 1,
+            };
+            if !ordered {
+                self.budget.spend(next.len())?;
+                next = document_order(next)?;
+            }
+            current = next;
+        }
+        Ok(current)
+    }
+
+    /// The nodes on an axis, counted away from the node.
+    fn axis(&self, node: Node<'a, 'a>, axis: Axis, test: &NodeTest) -> Result<Vec<Item<'a>>> {
+        let mut found = Vec::new();
+        let mut visit = |node: Node<'a, 'a>| {
+            self.budget.spend(1)?;
+            if accepts(test, &node, axis) {
+                found.push(Item::Node(node));
+            }
+            Ok(())
+        };
+        match axis {
+            Axis::Child => node.children().try_for_each(visit)?,
+            Axis::Attribute => node.attributes().try_for_each(visit)?,
+            Axis::Parent => node.parent().into_iter().try_for_each(visit)?,
+            Axis::Ancestor => {
+                std::iter::successors(node.parent(), Node::parent).try_for_each(visit)?;
+            }
+            Axis::DescendantOrSelf => node.descendants_or_self().try_for_each(&mut visit)?,
+        }
+        Ok(found)
+    }
+
+    fn call(
+        &mut self,
+        function: &'a Function,
+        arguments: &'a [Expr],
+        focus: Focus<'_, 'a>,
+    ) -> Result<Vec<Item<'a>>> {
+        let item = match (function, arguments) {
+            (Function::Abs, [number]) => {
+                let number = self.number(number, focus)?;
+                return Ok(number.map(Item::abs).into_iter().collect());
+            }
+            (Function::Round, [number]) => {
+                let number = self.number(number, focus)?;
+                return Ok(number.map(Item::round).into_iter().collect());
+            }
+            (Function::Concat, arguments) => {
+                let mut joined = String::new();
+                for argument in arguments {
+                    if let Some(item) = self.optional(argument, focus)? {
+                        let text = item.into_text();
+                        self.budget.spend(text.len())?;
+                        joined.push_str(&text);
+                    }
+                }
+                Item::String(joined.into())
+            }
+            (Function::Contains, [text, part]) => {
+                let text = self.text(text, focus)?;
+                let part = self.text(part, focus)?;
+                Item::Boolean(text.contains(&*part))
+            }
+            (Function::Count, [items]) => {
+                let count = self.expr(items, focus)?.len();
+                Item::Integer(BigDecimal::from(count as u64))
+            }
+            (Function::Decimal, [number]) => {
+                let Some(number) = self.optional(number, focus)? else {
+                    return Ok(Vec::new());
+                };
+                Item::Decimal(number.to_decimal()?)
+            }
+            (Function::Document(name), _) => {
+                let document = self.documents.get(name).ok_or_else(|| {
+                    EvaluationError::dynamic("FODC0002", format!("{name} is not available"))
+                })?;
+                Item::Node(document.root())
+            }
+            (Function::Exists, [items]) => Item::Boolean(!self.expr(items, focus)?.is_empty()),
+            (Function::False, _) => Item::Boolean(false),
+            (Function::Matches(pattern), [text]) => {
+                let text = self.text(text, focus)?;
+                Item::Boolean(pattern.is_match(&text))
+            }
+            (Function::NormalizeSpace, arguments) => {
+                let text = match arguments {
+                    [text] => self.text(text, focus)?,
+                    _ => {
+                        let text = self.atom(required(focus)?.clone())?.into_text();
+                        self.budget.spend(text.len())?;
+                        text
+                    }
+                };
+                let words = text.split([' ', '\t', '\r', '\n']);
+                let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
+                Item::String(words.join(" ").into())
+            }
+            (Function::Not, [condition]) => Item::Boolean(!self.condition(condition, focus)?),
+            (Function::Number, [value]) => {
+                let value = self.optional(value, focus)?;
+                // What is not a number is NaN, and not an error.
+                let number = value.and_then(|value| value.to_double().ok());
+                Item::Double(number.unwrap_or(f64::NAN))
+            }
+            (Function::StringLength, [text]) => {
+                let length = self.text(text, focus)?.chars().count();
+                Item::Integer(BigDecimal::from(length as u64))
+            }
+            (Function::Substring, [text, start, length]) => {
+                let text = self.text(text, focus)?;
+                let start = self.number(start, focus)?.ok_or_else(no_item)?;
+                let length = self.number(length, focus)?.ok_or_else(no_item)?;
+                let start = rounded(start)?;
+                let end = start + rounded(length)?;
+                let characters = (1..).map(f64::from as fn(u32) -> f64).zip(text.chars());
+                let kept = characters.filter(|(place, _)| *place >= start && *place < end);
+                Item::String(kept.map(|(_, c)| c).collect::<String>().into())
+            }
+            (Function::SubstringAfter, [text, part]) => {
+                let text = self.text(text, focus)?;
+                let part = self.text(part, focus)?;
+                let rest = text.split_once(&*part).map_or("", |(_, rest)| rest);
+                Item::String(rest.to_owned().into())
+            }
+            (Function::Sum, [numbers]) => {
+                let mut numbers = self.atoms(numbers, focus)?.into_iter().map(|item| {
+                    item.expect_number().map_err(|error| match error {
+                        EvaluationError::Dynamic {
+                            code: "XPTY0004",
+                            message,
+                        } => EvaluationError::dynamic("FORG0006", message),
+                        other => other,
+                    })
+                });
+                let first = numbers.next();
+                let mut sum = first.unwrap_or(Ok(Item::Integer(BigDecimal::from(0))))?;
+                for number in numbers {
+                    sum = value::arithmetic(crate::ast::Arithmetic::Add, &sum, &number?)?;
+                }
+                sum
+            }
+            (Function::Tokenize(pattern), [text]) => {
+                let text = self.text(text, focus)?;
+                if pattern.is_match("") {
+                    let message = "the pattern of tokenize matches the empty string";
+                    return Err(EvaluationError::dynamic("FORX0003", message));
+                }
+                if text.is_empty() {
+                    return Ok(Vec::new());
+                }
+                let tokens = pattern.split(&text);
+                return Ok(tokens
+                    .map(|token| Item::String(token.to_owned().into()))
+                    .collect());
+            }
+            (Function::True, _) => Item::Boolean(true),
+            (Function::UpperCase, [text]) => {
+                Item::String(self.text(text, focus)?.to_uppercase().into())
+            }
+            // The parser has checked the number of arguments.
+            _ => return Err(EvaluationError::dynamic("XPST0017", "wrong arguments")),
+        };
+        Ok(vec![item])
+    }
+}
+
+fn required<'f, 'a>(focus: Focus<'f, 'a>) -> Result<&'f Item<'a>> {
+    focus.ok_or_else(|| EvaluationError::dynamic("XPDY0002", "there is no context item"))
+}
+
+fn context_node<'a>(item: &Item<'a>) -> Result<Node<'a, 'a>> {
+    match item {
+        Item::Node(node) => Ok(*node),
+        _ => Err(EvaluationError::dynamic(
+            "XPTY0020",
+            "a path step needs a node",
+        )),
+    }
+}
+
+fn no_item() -> EvaluationError {
+    EvaluationError::dynamic("XPTY0004", "expected one item, found none")
+}
+
+/// An argument of `substring`.
+fn rounded(number: Item<'_>) -> Result<f64> {
+    Item::Double(number.to_double()?).round().to_double()
+}
+
+fn append<'a>(items: &mut Vec<Item<'a>>, more: Vec<Item<'a>>) -> Result<()> {
+    if items.is_empty() {
+        *items = more;
+    } else {
+        items.extend(more);
+    }
+    if items.len() > MAX_ITEMS {
+        return Err(EvaluationError::LimitReached("items in a sequence"));
+    }
+    Ok(())
+}
+
+/// Nodes without duplicates and in document order, or atomic values as they
+/// are. Documents follow each other in the order in which they appear.
+fn document_order(items: Vec<Item<'_>>) -> Result<Vec<Item<'_>>> {
+    let mut groups: Vec<Vec<Node<'_, '_>>> = Vec::new();
+    let mut nodes = 0;
+    for item in &items {
+        if let Item::Node(node) = item {
+            nodes += 1;
+            let same = |group: &&mut Vec<Node<'_, '_>>| {
+                let first = group.first();
+                first.is_some_and(|first| std::ptr::eq(first.document(), node.document()))
+            };
+            match groups.iter_mut().find(same) {
+                Some(group) => group.push(*node),
+                None => groups.push(vec![*node]),
+            }
+        }
+    }
+    if nodes == 0 {
+        return Ok(items);
+    }
+    if nodes < items.len() {
+        let message = "a path gives nodes and other values";
+        return Err(EvaluationError::dynamic("XPTY0018", message));
+    }
+    for group in &mut groups {
+        group.sort_by(Node::document_order);
+        group.dedup();
+    }
+    Ok(groups.into_iter().flatten().map(Item::Node).collect())
+}
+
+fn accepts(test: &NodeTest, node: &Node<'_, '_>, axis: Axis) -> bool {
+    let kind = match axis {
+        Axis::Attribute => NodeKind::Attribute,
+        _ => NodeKind::Element,
+    };
+    match test {
+        NodeTest::AnyNode => true,
+        NodeTest::AnyName => node.kind() == kind,
+        NodeTest::Name { namespace, local } => {
+            let name = Name {
+                namespace: namespace.as_deref(),
+                local,
+            };
+            node.kind() == kind && node.name() == Some(name)
+        }
+    }
+}
