@@ -143,8 +143,8 @@ takes the role of a `.sch` or `.xsd` file from its name, and that of an `.xml`
 file from its root element: Schematron, XSD or code list. A `.sch` file that is
 not well-formed still makes a group, so that its profile stays visible. A folder
 with schemas but without a Schematron file, such as the CII D22B one, is listed
-as unused. Files whose name starts with `._` are ignored: macOS keeps attributes
-of other files in them.
+as unused. Files whose name starts with `._` are ignored, also as evidence for a
+version: macOS keeps attributes of other files in them.
 
 **One reading only.** An archive is refused if tools could read it differently:
 the headers of an entry disagree, entries overlap, an entry is missing in the

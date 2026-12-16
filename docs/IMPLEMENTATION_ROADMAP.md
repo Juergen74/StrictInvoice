@@ -106,7 +106,7 @@ approval. What is actually done is recorded only in
 
 - **Needs:** M9.
 - **Scope:** fuzzing, benchmarks with large invoices, limit tuning, API review,
-  README.
+  README, and tests on Windows, in CI or at least documented.
 - **Done when:** fuzzing finds no panic or hang in an agreed time, and limits
   are based on measurements.
 

@@ -54,10 +54,15 @@ pub enum Role {
     CodeList,
 }
 
+/// Whether macOS made the file to store attributes of another one. Nothing about
+/// it counts: it is no resource, and its path is no evidence for a version.
+fn is_ignored(name: &str) -> bool {
+    name.starts_with("._")
+}
+
 /// The kind of file by the end of its name. Other files are not needed.
 fn role_by_name(name: &str) -> Option<Role> {
-    // macOS stores attributes of a file in another one with this prefix.
-    if name.starts_with("._") {
+    if is_ignored(name) {
         return None;
     }
     let (_, ending) = name.rsplit_once('.')?;
@@ -119,10 +124,16 @@ fn release(source: &impl Source, name: Option<&str>) -> VersionInfo {
     let mut places = BTreeSet::new();
     for entry in source.entries() {
         let path = entry.path.as_str();
+        // A folder counts through its files. One that has only ignored files
+        // can have an entry of its own.
+        if entry.is_folder || is_ignored(split(path).1) {
+            continue;
+        }
         places.extend(path.match_indices('/').map(|(end, _)| &path[..end]));
         places.insert(path);
     }
     let mut evidence = Evidence::default();
+    places.retain(|place| !is_ignored(split(place).1));
     for place in name.into_iter().chain(places) {
         for version in versions_after(split(place).1, "zugferd") {
             evidence.add(version, format!("name of {place}"));

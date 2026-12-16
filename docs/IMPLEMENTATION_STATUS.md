@@ -314,7 +314,7 @@ written in Rust. Its licence, Zlib, is new in the list of `deny.toml`.
 
 ### Tests in the repository
 
-20 tests use packages written for this project. They cover discovery, versions,
+21 tests use packages written for this project. They cover discovery, versions,
 the hashes, each limit with its exact value for a ZIP and a folder, and each kind
 of refusal: unsafe paths, equal paths, links, encryption, contradicting headers,
 hidden entries, wrong sizes, wrong checksums and ZIP64. One test damages a
@@ -337,5 +337,5 @@ without it, as in CI.
 
 - Names that are not ASCII can be stored in two ways in Unicode. If a tool
   changes that, the hash changes. No official file that is read has such a name.
-- Windows. Nothing was run there.
+- Windows. Nothing was run there. Testing it is part of M10.
 - Profiles and their availability, which need the compiled rules (M8).

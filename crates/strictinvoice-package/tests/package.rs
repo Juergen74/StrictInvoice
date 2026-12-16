@@ -287,6 +287,34 @@ fn the_name_of_the_package_is_evidence() {
 }
 
 #[test]
+fn attribute_files_of_macos_change_nothing() {
+    let mut files = files();
+    let package = loaded(&zip(&files));
+    assert!(matches!(&package.release, VersionInfo::Known { value, .. } if value == "2.9.1"));
+    for path in [
+        "._ZUGFeRD_9.9_metadata",
+        "Docs/._ZUGFeRD_9.8.pdf",
+        // Only the folder states a version here.
+        "__MACOSX/ZUGFeRD_9.7/._a.pdf",
+        "._ZUGFeRD_9.6/a.pdf",
+        "Schema/1_Factur-X_1.2.3_A/._Factur-X_9.5.sch",
+        "Schema/1_Factur-X_1.2.3_A/._a.xsd",
+        "Schema/4_Factur-X_9.4_D/._d.sch",
+    ] {
+        files.push((path.to_owned(), rules("9.9").into_bytes()));
+    }
+    let root = folder("attribute_files");
+    extract(&files, &root);
+    let in_folder = Package::open(&root, &Limits::default()).expect("a folder");
+    for other in [loaded(&zip(&files)), in_folder] {
+        assert_eq!(other.release, package.release);
+        // Also the resources, their hashes and the evidence of each profile.
+        assert_eq!(other.groups, package.groups);
+        assert_eq!(other.unused_folders, package.unused_folders);
+    }
+}
+
+#[test]
 fn a_profile_with_a_broken_file_stays_visible() {
     let mut files = files();
     replace(&mut files, "Schema/1_Factur-X_1.2.3_A/a.sch", "<schema");
