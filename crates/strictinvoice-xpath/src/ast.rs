@@ -1,0 +1,368 @@
+use std::fmt;
+
+use crate::pattern::Pattern;
+
+/// Chains such as `a or b or c` are lists and not nested pairs, so that the
+/// depth of the tree depends only on the nesting of the source.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Expr {
+    /// Digits as written.
+    Integer(String),
+    /// Digits with a decimal point, as written.
+    Decimal(String),
+    String(String),
+    ContextItem,
+    /// Position in the list of variables in scope, outermost first.
+    Variable(usize),
+    Sequence(Vec<Expr>),
+    Or(Vec<Expr>),
+    And(Vec<Expr>),
+    /// Operators of one precedence, applied from left to right.
+    Arithmetic(Box<Expr>, Vec<(Arithmetic, Expr)>),
+    /// True if any pair of items compares as true.
+    General(Comparison, Box<Expr>, Box<Expr>),
+    /// Compares two single items.
+    Value(Comparison, Box<Expr>, Box<Expr>),
+    /// The variables take the next free positions, one after the other.
+    Bind(Binder, Vec<Expr>, usize, Box<Expr>),
+    CastAsBoolean(Box<Expr>),
+    Call(Function, Vec<Expr>),
+    /// A value with predicates, which count over the whole value.
+    Filter(Box<Expr>, Vec<Predicate>),
+    Path(Start, Vec<Step>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Arithmetic {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Comparison {
+    Equal,
+    NotEqual,
+    Less,
+    LessOrEqual,
+    Greater,
+    GreaterOrEqual,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Binder {
+    For,
+    Some,
+    Every,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Start {
+    Context,
+    /// The document node of the tree with the context node.
+    Root,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Step {
+    /// The predicates count along the axis, for each node before the step.
+    Axis(Axis, NodeTest, Vec<Predicate>),
+    /// Any expression, evaluated once for each node before the step.
+    Expr(Expr),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Axis {
+    Child,
+    Attribute,
+    Parent,
+    Ancestor,
+    DescendantOrSelf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NodeTest {
+    AnyNode,
+    /// `*`
+    AnyName,
+    Name {
+        namespace: Option<String>,
+        local: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Predicate {
+    /// A literal number. No other predicate can be numeric.
+    Position(usize),
+    Condition(Expr),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Function {
+    Abs,
+    Concat,
+    Contains,
+    Count,
+    Decimal,
+    /// The file name is known when compiling.
+    Document(String),
+    Exists,
+    False,
+    Matches(Pattern),
+    NormalizeSpace,
+    Not,
+    Number,
+    Round,
+    StringLength,
+    Substring,
+    SubstringAfter,
+    Sum,
+    Tokenize(Pattern),
+    True,
+    UpperCase,
+}
+
+/// What is known about the items of a value before evaluation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Nodes,
+    Number,
+    /// Atomic values, but no numbers.
+    OtherAtomic,
+    Unknown,
+}
+
+impl Expr {
+    /// `scope` gives the kinds of the variables where this expression stands.
+    pub(crate) fn kind(&self, scope: &[(String, Kind)]) -> Kind {
+        match self {
+            Self::Integer(_) | Self::Decimal(_) | Self::Arithmetic(..) => Kind::Number,
+            Self::String(_)
+            | Self::Or(_)
+            | Self::And(_)
+            | Self::General(..)
+            | Self::Value(..)
+            | Self::CastAsBoolean(_)
+            | Self::Bind(Binder::Some | Binder::Every, ..) => Kind::OtherAtomic,
+            // The variables of `for` are no longer in scope here.
+            Self::ContextItem | Self::Bind(Binder::For, ..) => Kind::Unknown,
+            Self::Variable(number) => scope.get(*number).map_or(Kind::Unknown, |(_, kind)| *kind),
+            Self::Sequence(items) => {
+                let mut kinds = items.iter().map(|item| item.kind(scope));
+                // An empty sequence has no nodes, but no numbers either.
+                let first = kinds.next().unwrap_or(Kind::Nodes);
+                if kinds.all(|kind| kind == first) {
+                    first
+                } else {
+                    Kind::Unknown
+                }
+            }
+            Self::Call(function, _) => function.kind(),
+            Self::Filter(value, _) => value.kind(scope),
+            Self::Path(_, steps) => match steps.last() {
+                Some(Step::Expr(expr)) => expr.kind(scope),
+                _ => Kind::Nodes,
+            },
+        }
+    }
+}
+
+impl Function {
+    pub(crate) fn kind(&self) -> Kind {
+        match self {
+            Self::Document(_) => Kind::Nodes,
+            Self::Abs
+            | Self::Count
+            | Self::Decimal
+            | Self::Number
+            | Self::Round
+            | Self::StringLength
+            | Self::Sum => Kind::Number,
+            Self::Concat
+            | Self::Contains
+            | Self::Exists
+            | Self::False
+            | Self::Matches(_)
+            | Self::NormalizeSpace
+            | Self::Not
+            | Self::Substring
+            | Self::SubstringAfter
+            | Self::Tokenize(_)
+            | Self::True
+            | Self::UpperCase => Kind::OtherAtomic,
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Abs => "abs",
+            Self::Concat => "concat",
+            Self::Contains => "contains",
+            Self::Count => "count",
+            Self::Decimal => "xs:decimal",
+            Self::Document(_) => "document",
+            Self::Exists => "exists",
+            Self::False => "false",
+            Self::Matches(_) => "matches",
+            Self::NormalizeSpace => "normalize-space",
+            Self::Not => "not",
+            Self::Number => "number",
+            Self::Round => "round",
+            Self::StringLength => "string-length",
+            Self::Substring => "substring",
+            Self::SubstringAfter => "substring-after",
+            Self::Sum => "sum",
+            Self::Tokenize(_) => "tokenize",
+            Self::True => "true",
+            Self::UpperCase => "upper-case",
+        }
+    }
+}
+
+impl fmt::Display for Expr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Integer(digits) | Self::Decimal(digits) => f.write_str(digits),
+            Self::String(text) => quoted(f, text),
+            Self::ContextItem => f.write_str("."),
+            Self::Variable(number) => write!(f, "$v{number}"),
+            Self::Sequence(items) => list(f, items, ", "),
+            Self::Or(items) => list(f, items, " or "),
+            Self::And(items) => list(f, items, " and "),
+            Self::Arithmetic(first, rest) => {
+                // Every pair gets its own parentheses.
+                f.write_str(&"(".repeat(rest.len()))?;
+                first.fmt(f)?;
+                rest.iter().try_for_each(|(operator, operand)| {
+                    let operator = match operator {
+                        Arithmetic::Add => "+",
+                        Arithmetic::Subtract => "-",
+                        Arithmetic::Multiply => "*",
+                        Arithmetic::Divide => "div",
+                    };
+                    write!(f, " {operator} {operand})")
+                })
+            }
+            Self::General(comparison, left, right) => {
+                let operator = match comparison {
+                    Comparison::Equal => "=",
+                    Comparison::NotEqual => "!=",
+                    Comparison::Less => "<",
+                    Comparison::LessOrEqual => "<=",
+                    Comparison::Greater => ">",
+                    Comparison::GreaterOrEqual => ">=",
+                };
+                write!(f, "({left} {operator} {right})")
+            }
+            Self::Value(comparison, left, right) => {
+                let operator = match comparison {
+                    Comparison::Equal => "eq",
+                    Comparison::NotEqual => "ne",
+                    Comparison::Less => "lt",
+                    Comparison::LessOrEqual => "le",
+                    Comparison::Greater => "gt",
+                    Comparison::GreaterOrEqual => "ge",
+                };
+                write!(f, "({left} {operator} {right})")
+            }
+            Self::Bind(binder, values, first, body) => {
+                let (start, end) = match binder {
+                    Binder::For => ("for", "return"),
+                    Binder::Some => ("some", "satisfies"),
+                    Binder::Every => ("every", "satisfies"),
+                };
+                write!(f, "({start} ")?;
+                for (index, value) in values.iter().enumerate() {
+                    let comma = if index == 0 { "" } else { ", " };
+                    write!(f, "{comma}$v{} in {value}", first + index)?;
+                }
+                write!(f, " {end} {body})")
+            }
+            Self::CastAsBoolean(value) => write!(f, "({value} cast as xs:boolean)"),
+            Self::Call(function, arguments) => {
+                write!(f, "{}(", function.name())?;
+                for (index, argument) in arguments.iter().enumerate() {
+                    let comma = if index == 0 { "" } else { ", " };
+                    write!(f, "{comma}{argument}")?;
+                }
+                match function {
+                    Function::Document(name) => quoted(f, name)?,
+                    Function::Matches(pattern) | Function::Tokenize(pattern) => {
+                        f.write_str(", ")?;
+                        quoted(f, pattern.source())?;
+                    }
+                    _ => {}
+                }
+                f.write_str(")")
+            }
+            Self::Filter(value, predicates) => {
+                write!(f, "({value})")?;
+                predicates.iter().try_for_each(|predicate| predicate.fmt(f))
+            }
+            Self::Path(start, steps) => {
+                f.write_str("(")?;
+                if *start == Start::Root {
+                    f.write_str("/")?;
+                }
+                for (index, step) in steps.iter().enumerate() {
+                    if index > 0 {
+                        f.write_str("/")?;
+                    }
+                    step.fmt(f)?;
+                }
+                f.write_str(")")
+            }
+        }
+    }
+}
+
+impl fmt::Display for Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (axis, test, predicates) = match self {
+            Self::Expr(expr) => return write!(f, "({expr})"),
+            Self::Axis(axis, test, predicates) => (axis, test, predicates),
+        };
+        f.write_str(match axis {
+            Axis::Child => "child::",
+            Axis::Attribute => "attribute::",
+            Axis::Parent => "parent::",
+            Axis::Ancestor => "ancestor::",
+            Axis::DescendantOrSelf => "descendant-or-self::",
+        })?;
+        match test {
+            NodeTest::AnyNode => f.write_str("node()")?,
+            NodeTest::AnyName => f.write_str("*")?,
+            NodeTest::Name { namespace, local } => {
+                let namespace = namespace.as_deref().unwrap_or_default();
+                write!(f, "Q{{{namespace}}}{local}")?;
+            }
+        }
+        predicates.iter().try_for_each(|predicate| predicate.fmt(f))
+    }
+}
+
+impl fmt::Display for Predicate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Position(position) => write!(f, "[{position}]"),
+            Self::Condition(expr) => write!(f, "[{expr}]"),
+        }
+    }
+}
+
+fn list(f: &mut fmt::Formatter<'_>, items: &[Expr], separator: &str) -> fmt::Result {
+    f.write_str("(")?;
+    for (index, item) in items.iter().enumerate() {
+        if index > 0 {
+            f.write_str(separator)?;
+        }
+        write!(f, "{item}")?;
+    }
+    f.write_str(")")
+}
+
+fn quoted(f: &mut fmt::Formatter<'_>, text: &str) -> fmt::Result {
+    write!(f, "'{}'", text.replace('\'', "''"))
+}

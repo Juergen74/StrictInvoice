@@ -9,7 +9,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+regex = "1.13.2"
 strictinvoice-xml.workspace = true
+
+# Prints its own skip message, which the default harness would hide.
+[[test]]
+name = "official_expressions"
+harness = false
 
 [lints]
 workspace = true

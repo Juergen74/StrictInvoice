@@ -92,6 +92,13 @@ Verified by parsing all 5,153 expressions with a strict grammar.
 Not used: `if`, `idiv`, `mod`, `to`, unions, `intersect`, `except`,
 `instance of`, `castable`, `position()`, `last()`, dates.
 
+**Decision:** a construct that is not in the table is unsupported, also if it
+is close to a used one: `lt`, `gt`, `ge`, unary signs, other axes, node tests
+such as `text()`, double literals, comments, and other argument counts than in
+the package, except that `concat` takes any number from two. A type error that
+Saxon reports before the run, such as comparing a count with a string, is a
+dynamic error here (section 4.9).
+
 ## 4. XPath semantics
 
 In the examples, `c` selects two elements (`0.1`, `0.2`), `zz` selects nothing,
@@ -283,15 +290,16 @@ ranges, `\s`, `\d`, `{n}` and `*`.
 | `\i`, `\c` | XML name characters | Not available | Unsupported for now |
 | Class subtraction | `[a-z-[aeiou]]` | Other syntax | Unsupported for now |
 | `\p{IsGreek}` | Unicode block | Script names | Unsupported for now |
-| `(?i)`, `\b`, `&&`, `[[:alpha:]]` | Not valid | Accepted | Reject |
+| `(?i)`, `\b`, `[[:alpha:]]` | Not valid | Accepted | Reject |
+| `&&`, `~~` in a class | Ordinary characters | Set operators | Escape |
 | Back-references | XPath allows them | Not available | Unsupported |
 
 Verified with Saxon: a no-break space does not match `\s`, Arabic digits do
-match `\d`, and `$` does not match before a final line feed. The Rust column is
-general knowledge of the crate and must be confirmed by tests.
+match `\d`, and `$` does not match before a final line feed. The handling of every
+row is confirmed by tests in `strictinvoice-xpath`.
 
-**Decision:** a small parser for this dialect builds its own syntax tree, then
-writes a Rust pattern from it. Source patterns are never passed to `regex`
+**Decision:** a small parser for this dialect writes a Rust pattern while it
+reads. The accepted subset is too small to need a syntax tree. Source patterns are never passed to `regex`
 directly. `^` and `$` become `\A` and `\z`. Anything not listed in 5.1 is
 unsupported by name.
 
