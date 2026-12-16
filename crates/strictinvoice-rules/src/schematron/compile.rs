@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
+use std::fmt;
 
 use strictinvoice_xml::{Document, Limits, Node, NodeKind, Position};
 use strictinvoice_xpath::{
-    Budget, CompileError, CompileErrorKind, DynamicContext, Expression, Selector, StaticContext,
+    Budget, CompileError, CompileErrorKind, DynamicContext, EvaluationError, Expression, Selector,
+    StaticContext,
 };
 
 use super::{Check, GapReason, Rule, Schematron, Severity, Skipped, SourceCount};
@@ -19,6 +21,15 @@ const GUIDELINE: [&str; 2] = ["GuidelineSpecifiedDocumentContextParameter", "ID"
 pub(super) fn compile(
     name: &str,
     files: &BTreeMap<String, Vec<u8>>,
+) -> Result<Schematron, Vec<Problem>> {
+    compile_within(name, files, GUIDELINE_STEPS)
+}
+
+/// Tests use fewer steps for reading the guideline identifiers.
+pub(super) fn compile_within(
+    name: &str,
+    files: &BTreeMap<String, Vec<u8>>,
+    guideline_steps: u64,
 ) -> Result<Schematron, Vec<Problem>> {
     let problem = |position, kind| Problem {
         file: name.into(),
@@ -54,7 +65,7 @@ pub(super) fn compile(
         skipped: Skipped::default(),
     };
     compiler.schema(&root);
-    let guidelines = compiler.guidelines();
+    let guidelines = compiler.guidelines(guideline_steps);
     let lists = compiler.lists.into_iter();
     let lists = lists.filter_map(|(name, list)| Some((name, list?.to_vec())));
     let mut schematron = Schematron {
@@ -418,44 +429,102 @@ impl<'a> Compiler<'a> {
     }
 
     /// The values of the code list that a rule requires for the guideline
-    /// identifier of an invoice.
-    fn guidelines(&self) -> Vec<String> {
+    /// identifier of an invoice. A list that cannot be read is a problem, so
+    /// that it is not taken for a profile without identifiers.
+    fn guidelines(&mut self, steps: u64) -> Vec<String> {
         let rules = self.rules.iter().filter(|rule| {
             let names = rule.selector.iter().flat_map(Selector::names_from_the_end);
             let wanted = GUIDELINE.iter().rev().map(|name| Some(*name));
             names.take(GUIDELINE.len()).eq(wanted)
         });
         let checks = rules.flat_map(|rule| &rule.checks);
-        let expressions = checks.filter_map(|check| check.expression.as_ref().ok());
-        let lists = expressions.flat_map(Expression::document_lists);
+        let lists: Vec<_> = checks
+            .filter_map(|check| Some((check.position, check.expression.as_ref().ok()?)))
+            .flat_map(|(position, test)| {
+                let lists = test.document_lists().into_iter();
+                lists.map(move |list| (position, list))
+            })
+            .collect();
+        if lists.is_empty() {
+            return Vec::new();
+        }
+
+        let mut documents = BTreeMap::new();
+        for (name, bytes) in &self.lists {
+            // One that is missing or unreadable is a problem already.
+            if let Some(Ok(document)) = bytes.map(|bytes| Document::parse(bytes, &limits())) {
+                documents.insert(name.clone(), document);
+            }
+        }
+        let budget = Budget::new(steps);
         let mut found: Vec<String> = Vec::new();
-        for value in lists.flat_map(|list| self.values(&list)) {
-            if !found.contains(&value) {
-                found.push(value);
+        for (position, list) in lists {
+            match list_values(&list, &documents, &budget) {
+                Ok(values) => {
+                    for value in values {
+                        if !found.contains(&value) {
+                            found.push(value);
+                        }
+                    }
+                }
+                Err(error) => {
+                    let message = format!("the guideline identifiers cannot be read: {error}");
+                    self.report_at(position, ProblemKind::Invalid(message));
+                }
             }
         }
         found
     }
+}
 
-    /// The attribute `value` of all nodes that the expression selects.
-    fn values(&self, list: &Expression) -> Vec<String> {
-        let bytes = self.lists.iter();
-        let documents: BTreeMap<String, Document<'_>> = bytes
-            .filter_map(|(name, list)| {
-                let bytes = (*list)?;
-                Some((name.clone(), Document::parse(bytes, &limits()).ok()?))
-            })
-            .collect();
-        let context = DynamicContext {
-            node: None,
-            variables: &[],
-            documents: &documents,
-            budget: &Budget::new(GUIDELINE_STEPS),
-        };
-        let nodes = list.evaluate(&context).ok().and_then(|value| value.nodes());
-        let nodes = nodes.unwrap_or_default().into_iter();
-        nodes.filter_map(|node| attribute(&node, "value")).collect()
+/// Why a code list gives no values.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ListError {
+    Evaluation(EvaluationError),
+    NotNodes,
+    NoValue(Position),
+    Empty,
+}
+
+impl fmt::Display for ListError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Evaluation(error) => error.fmt(f),
+            Self::NotNodes => f.write_str("the result is not a list of nodes"),
+            Self::NoValue(place) => {
+                let (line, column) = (place.line, place.column);
+                write!(
+                    f,
+                    "the entry at {line}:{column} of the code list has no value"
+                )
+            }
+            Self::Empty => f.write_str("the code list has no entries"),
+        }
     }
+}
+
+/// The attribute `value` of all nodes that the expression selects.
+pub(super) fn list_values(
+    list: &Expression,
+    documents: &BTreeMap<String, Document<'_>>,
+    budget: &Budget,
+) -> Result<Vec<String>, ListError> {
+    let context = DynamicContext {
+        node: None,
+        variables: &[],
+        documents,
+        budget,
+    };
+    let result = list.evaluate(&context).map_err(ListError::Evaluation)?;
+    let nodes = result.nodes().ok_or(ListError::NotNodes)?;
+    if nodes.is_empty() {
+        return Err(ListError::Empty);
+    }
+    let values = nodes.iter().map(|node| {
+        let value = attribute(node, "value");
+        value.ok_or_else(|| ListError::NoValue(node.position()))
+    });
+    values.collect()
 }
 
 fn names_of(names: &[String]) -> Vec<&str> {

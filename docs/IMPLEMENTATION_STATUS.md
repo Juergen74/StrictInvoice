@@ -262,6 +262,7 @@ in `strictinvoice-xpath`, `Selector`, tests a rule context for one element.
   describes. The invariants are checked after every run, and a fault prevents
   success.
 - The guideline identifiers of a profile are read from its rules and code list.
+  If that fails, the reason is a problem of the profile.
 
 **The rules of all five profiles compile without a problem**, and a guideline
 identifier is found in each.
@@ -271,8 +272,8 @@ identifier is found in each.
 - 21 tests use rules and documents written for this project. They cover the first
   match in a pattern, variables, warnings, generated IDs, identifiers, each row
   of the gap table that concerns Schematron, and every unsupported construct.
-- 7 tests break an invariant on purpose, or check the limit of findings with a
-  small value.
+- 9 tests break an invariant on purpose, check the limit of findings with a small
+  value, or make the reading of the guideline identifiers fail.
 - 7 tests cover `Selector`. One compares it with the path evaluation of M4.
 - `official_rules` runs the official rules on the 57 Factur-X examples. Rules
   fired, 21,321 checks and failures **equal the recorded official baseline**. It

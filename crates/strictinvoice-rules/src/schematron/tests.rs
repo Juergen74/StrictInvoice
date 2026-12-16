@@ -5,7 +5,9 @@
 use std::collections::BTreeMap;
 
 use strictinvoice_xml::{Document, Limits};
+use strictinvoice_xpath::{Budget, EvaluationError, Expression, StaticContext};
 
+use super::compile::{ListError, compile_within, list_values};
 use super::run::run_within;
 use super::{Schematron, StageGap};
 
@@ -141,4 +143,101 @@ fn the_run_stops_at_the_limit_of_findings() {
     assert_eq!(not_reached, [15, 15, 21]);
     let outcome = run_within(&schematron, &document, 10_000, 21);
     assert_eq!((outcome.failures.len(), outcome.stage_gap), (20, None));
+}
+
+/// A profile whose only rule takes the identifiers from this path.
+fn with_guidelines(path: &str, codes: &str, steps: u64) -> Schematron {
+    let rules = format!(
+        "<schema xmlns='http://purl.oclc.org/dsdl/schematron' queryBinding='xslt2'><pattern>
+        <rule context='//GuidelineSpecifiedDocumentContextParameter/ID'><let name='c' value='.'/>
+        <assert test=\"document('codes.xml')/{path}[@value=$c]\"/></rule></pattern></schema>"
+    );
+    let files = BTreeMap::from([
+        ("r.sch".to_owned(), rules.into_bytes()),
+        ("codes.xml".to_owned(), codes.as_bytes().to_vec()),
+    ]);
+    match compile_within("r.sch", &files, steps) {
+        Ok(schematron) => schematron,
+        Err(problems) => panic!("{problems:?}"),
+    }
+}
+
+const CODES: &str = "<codes><cl id='1'><v value='one'/><v value='two'/></cl>
+    <cl id='x'><v/></cl></codes>";
+
+#[test]
+fn guidelines_that_cannot_be_read_are_a_problem() {
+    let good = with_guidelines("codes/cl[@id='1']/v", CODES, 1_000);
+    assert_eq!(
+        (good.guidelines(), good.problems()),
+        (&["one".into(), "two".into()][..], &[][..])
+    );
+
+    for (path, steps, reason) in [
+        ("codes/cl[xs:decimal(@id)=1]/v", 1_000, "FORG0001: "),
+        ("codes/cl[@id=$c]/v", 1_000, "XPDY0002: "),
+        ("codes/cl[@id='1']/v", 5, "limit reached: evaluation steps"),
+        (
+            "codes/cl[@id='x']/v",
+            1_000,
+            "the entry at 2:16 of the code list has no value",
+        ),
+        ("codes/cl[@id='3']/v", 1_000, "the code list has no entries"),
+    ] {
+        let schematron = with_guidelines(path, CODES, steps);
+        assert_eq!(schematron.guidelines(), [] as [&str; 0], "{path}");
+        let problems: Vec<_> = schematron
+            .problems()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        // The place of the assertion that names the code list.
+        let start = format!("r.sch:3:9: the guideline identifiers cannot be read: {reason}");
+        assert!(
+            matches!(problems.as_slice(), [one] if one.starts_with(&start)),
+            "{path}: {problems:?}"
+        );
+        // Without the problem, this document would be valid.
+        let document = match Document::parse(b"<a/>", &Limits::default()) {
+            Ok(document) => document,
+            Err(error) => panic!("{error}"),
+        };
+        let outcome = schematron.run(&document, 1_000);
+        assert!(outcome.check_gaps.is_empty() && outcome.placement_gaps.is_empty());
+        assert!(!outcome.is_complete() && !outcome.is_valid(), "{path}");
+    }
+}
+
+#[test]
+fn list_values_keep_the_reason_of_a_failure() {
+    let documents = match Document::parse(CODES.as_bytes(), &Limits::default()) {
+        Ok(document) => BTreeMap::from([("codes.xml".to_owned(), document)]),
+        Err(error) => panic!("{error}"),
+    };
+    let values = |source: &str, steps: u64| {
+        let context = StaticContext {
+            namespaces: &BTreeMap::new(),
+            variables: &[],
+        };
+        match Expression::compile(source, &context) {
+            Ok(list) => list_values(&list, &documents, &Budget::new(steps)),
+            Err(error) => panic!("{source}: {error}"),
+        }
+    };
+    let list = "document('codes.xml')/codes/cl[@id='1']/v";
+    assert_eq!(values(list, 1_000), Ok(vec!["one".into(), "two".into()]));
+    assert_eq!(
+        values(&format!("count({list})"), 1_000),
+        Err(ListError::NotNodes)
+    );
+    assert_eq!(values("'text'", 1_000), Err(ListError::NotNodes));
+    let limit = EvaluationError::LimitReached("evaluation steps");
+    assert_eq!(values(list, 5), Err(ListError::Evaluation(limit)));
+    assert!(matches!(
+        values("xs:decimal('x')", 1_000),
+        Err(ListError::Evaluation(EvaluationError::Dynamic {
+            code: "FORG0001",
+            ..
+        }))
+    ));
 }

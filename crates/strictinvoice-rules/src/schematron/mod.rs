@@ -107,7 +107,9 @@ impl Schematron {
         &self.rules
     }
 
-    /// The guideline identifiers that the rules accept in an invoice.
+    /// The guideline identifiers that the rules accept in an invoice. Empty if
+    /// no rule has a code list for them. If one cannot be read, that is one of
+    /// the [`problems`](Self::problems).
     pub fn guidelines(&self) -> &[String] {
         &self.guidelines
     }
