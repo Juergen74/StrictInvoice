@@ -12,7 +12,11 @@ publish.workspace = true
 strictinvoice-xpath.workspace = true
 strictinvoice-xml.workspace = true
 
-# Prints its own skip message, which the default harness would hide.
+# These print their own skip message, which the default harness would hide.
+[[test]]
+name = "official_rules"
+harness = false
+
 [[test]]
 name = "official_schemas"
 harness = false

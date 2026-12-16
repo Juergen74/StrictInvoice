@@ -470,7 +470,8 @@ Known differences, by decision:
 
 1. StrictInvoice does not run Schematron after an XSD failure. The oracle does.
    Compare Schematron results only on schema-valid invoices.
-2. StrictInvoice turns a dynamic error into one gap. Saxon stops.
+2. StrictInvoice turns a dynamic error into one gap. Saxon stops. An error in a
+   context leaves the pattern undecided for that element only.
 3. StrictInvoice follows the namespace standard and refuses names such as `:a`
    and processing instruction targets with a colon. Xerces accepts them.
 4. An element with a simple value that contains another element gives one

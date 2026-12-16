@@ -160,8 +160,9 @@ pub enum NotExecutedReason { XmlNotParsed, XsdFailed, XsdIncomplete }
 | `location` | Byte span, line, column, and node path with namespaces |
 | `source` | File, line, and original expression or schema component |
 
-A generated rule ID is built from the context and test text, so reordering the
-file does not change it. The only known `flag` value is `warning`. Any other
+A generated rule ID is `SI-` and a 64-bit hash of the context and test text, so
+reordering the file does not change it. It is different for each of the 872
+reports within its profile. The only known `flag` value is `warning`. Any other
 value is a profile problem, and its findings count as errors.
 
 ### Gap

@@ -13,15 +13,16 @@ use crate::{EvaluationError, MAX_ITEMS};
 
 type Result<T> = std::result::Result<T, EvaluationError>;
 
-/// What an expression can see while it is evaluated.
+/// What an expression can see while it is evaluated. The result can refer to
+/// the documents, but not to the list of variables.
 #[derive(Debug, Clone, Copy)]
-pub struct DynamicContext<'a> {
+pub struct DynamicContext<'v, 'a> {
     pub node: Option<Node<'a, 'a>>,
     /// Values in the order of [`StaticContext::variables`](crate::StaticContext).
-    pub variables: &'a [Value<'a>],
+    pub variables: &'v [Value<'a>],
     /// What `document()` returns, by file name.
     pub documents: &'a BTreeMap<String, Document<'a>>,
-    pub budget: &'a Budget,
+    pub budget: &'v Budget,
 }
 
 /// The work that is left for all evaluations that share it.
@@ -43,7 +44,7 @@ impl Budget {
         self.remaining.get()
     }
 
-    fn spend(&self, steps: usize) -> Result<()> {
+    pub(crate) fn spend(&self, steps: usize) -> Result<()> {
         let steps = u64::try_from(steps).unwrap_or(u64::MAX);
         let left = self.remaining.get().checked_sub(steps);
         // Afterwards, nothing else runs either.
@@ -53,13 +54,18 @@ impl Budget {
     }
 }
 
-pub(crate) fn evaluate<'a>(expr: &'a Expr, context: &DynamicContext<'a>) -> Result<Value<'a>> {
+pub(crate) fn evaluate<'a>(expr: &'a Expr, context: &DynamicContext<'_, 'a>) -> Result<Value<'a>> {
     evaluate_within(expr, context, MAX_ITEMS)
+}
+
+/// The value of a predicate for one node.
+pub(crate) fn holds<'a>(expr: &'a Expr, context: &DynamicContext<'_, 'a>) -> Result<bool> {
+    evaluate(expr, context)?.effective_boolean()
 }
 
 fn evaluate_within<'a>(
     expr: &'a Expr,
-    context: &DynamicContext<'a>,
+    context: &DynamicContext<'_, 'a>,
     max_items: usize,
 ) -> Result<Value<'a>> {
     let mut evaluator = Evaluator {
@@ -72,10 +78,10 @@ fn evaluate_within<'a>(
     Ok(Value { items })
 }
 
-struct Evaluator<'a> {
-    variables: Vec<Cow<'a, Value<'a>>>,
+struct Evaluator<'v, 'a> {
+    variables: Vec<Cow<'v, Value<'a>>>,
     documents: &'a BTreeMap<String, Document<'a>>,
-    budget: &'a Budget,
+    budget: &'v Budget,
     /// Items of one sequence. Tests use a smaller value.
     max_items: usize,
 }
@@ -84,7 +90,7 @@ const ITEMS: &str = "items in a sequence";
 
 type Focus<'f, 'a> = Option<&'f Item<'a>>;
 
-impl<'a> Evaluator<'a> {
+impl<'a> Evaluator<'_, 'a> {
     fn expr(&mut self, expr: &'a Expr, focus: Focus<'_, 'a>) -> Result<Vec<Item<'a>>> {
         self.budget.spend(1)?;
         let item = match expr {
@@ -592,7 +598,7 @@ fn document_order(items: Vec<Item<'_>>) -> Result<Vec<Item<'_>>> {
     Ok(groups.into_iter().flatten().map(Item::Node).collect())
 }
 
-fn accepts(test: &NodeTest, node: &Node<'_, '_>, axis: Axis) -> bool {
+pub(crate) fn accepts(test: &NodeTest, node: &Node<'_, '_>, axis: Axis) -> bool {
     let kind = match axis {
         Axis::Attribute => NodeKind::Attribute,
         _ => NodeKind::Element,

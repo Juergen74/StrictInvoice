@@ -300,7 +300,7 @@ element.
 ### Invariants
 
 Checked on every run. A violation is an internal error: it is reported as a
-stage gap and prevents `Valid`.
+stage gap and prevents `Valid`. A fault in the first one is also a problem of the profile.
 
 1. **Source** (at loading): assertions and reports counted in the raw file =
    compiled + unsupported. The same holds for rules and patterns.

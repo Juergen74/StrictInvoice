@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use strictinvoice_xml::{Document, Limits, Node, NodeKind};
 
 use super::model::{Attribute, ComplexType, Component, Content, ExpandedName, Particle, TypeRef};
-use super::simple::is_space;
 use super::{Schema, SimpleType};
+use crate::tree::{self, elements, has_text, is_space};
 use crate::{Problem, ProblemKind};
 
 const XML_SCHEMA: &str = "http://www.w3.org/2001/XMLSchema";
@@ -338,10 +338,7 @@ impl<'s, 'a> Compiler<'s, 'a> {
     }
 
     fn no_text(&mut self, source: &Source<'_>, node: &Node<'_, '_>) {
-        let mut texts = node
-            .children()
-            .filter(|child| child.kind() == NodeKind::Text);
-        if texts.any(|text| !text.string_value().chars().all(is_space)) {
+        if has_text(node) {
             self.invalid(source, node, format!("{} contains text", display(node)));
         }
     }
@@ -714,11 +711,6 @@ fn is_ambiguous(particles: &[Particle]) -> bool {
     false
 }
 
-fn elements<'a>(node: &Node<'a, 'a>) -> impl Iterator<Item = Node<'a, 'a>> + use<'a> {
-    let children = node.children();
-    children.filter(|child| child.kind() == NodeKind::Element)
-}
-
 /// The local name of an element of XML Schema.
 fn schema_name<'a>(node: &Node<'a, 'a>) -> Option<&'a str> {
     let name = node.name().filter(|_| node.kind() == NodeKind::Element)?;
@@ -737,21 +729,12 @@ fn display(node: &Node<'_, '_>) -> String {
 
 /// The value without white space around it, which has no meaning here.
 fn attribute(node: &Node<'_, '_>, local: &str) -> Option<String> {
-    let mut attributes = node.attributes();
-    let found = attributes.find(|attribute| {
-        let name = attribute.name();
-        name.is_some_and(|name| name.namespace.is_none() && name.local == local)
-    })?;
-    Some(found.string_value().trim_matches(is_space).into())
+    tree::attribute(node, local).map(|value| value.trim_matches(is_space).into())
 }
 
 fn unknown_attributes(node: &Node<'_, '_>, known: &[&str]) -> Vec<ProblemKind> {
-    let names = node.attributes().filter_map(|attribute| attribute.name());
-    let unknown = names.filter(|name| name.namespace.is_some() || !known.contains(&name.local));
-    unknown
-        .map(|name| {
-            let construct = format!("attribute {} of {}", name.local, display(node));
-            ProblemKind::Unsupported(construct)
-        })
+    let names = tree::unknown_attributes(node, known).into_iter();
+    names
+        .map(|name| ProblemKind::Unsupported(format!("attribute {name} of {}", display(node))))
         .collect()
 }

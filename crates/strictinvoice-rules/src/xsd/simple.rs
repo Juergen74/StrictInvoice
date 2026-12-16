@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::tree::is_space;
+
 /// The built-in types in use. Named types of the schemas only rename them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SimpleType {
@@ -46,11 +48,6 @@ impl fmt::Display for SimpleType {
             Self::Base64Binary => "xs:base64Binary",
         })
     }
-}
-
-/// White space of XML. Other white space is an ordinary character.
-pub(super) fn is_space(c: char) -> bool {
-    matches!(c, ' ' | '\t' | '\r' | '\n')
 }
 
 /// A sign, digits, and a point before, between or behind them.

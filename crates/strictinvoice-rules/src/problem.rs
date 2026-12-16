@@ -22,6 +22,8 @@ pub enum ProblemKind {
     MissingFile(String),
     /// The file is not XML that can be read.
     Unreadable(String),
+    /// A fault of this crate, found by its own checks.
+    Internal(String),
 }
 
 impl fmt::Display for Problem {
@@ -34,6 +36,7 @@ impl fmt::Display for Problem {
             ProblemKind::Unsupported(construct) => write!(f, " {construct} is not supported"),
             ProblemKind::Invalid(message) => write!(f, " {message}"),
             ProblemKind::MissingFile(name) => write!(f, " the file {name} is missing"),
+            ProblemKind::Internal(message) => write!(f, " internal error: {message}"),
             ProblemKind::Unreadable(message) => write!(f, " cannot be read: {message}"),
         }
     }
