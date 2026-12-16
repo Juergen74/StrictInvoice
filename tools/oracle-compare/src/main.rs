@@ -1,9 +1,14 @@
 //! `oracle-compare check` compares the official results with the baseline.
 //! `oracle-compare record` writes the baseline again.
+//! `oracle-compare coverage` compares StrictInvoice with the official results for
+//! altered examples, and writes the list of assertions that never fail.
 
 use std::process::ExitCode;
 
-use oracle_compare::{PACKAGE_VARIABLE, Setup, baseline_path, differences, documentation_problems};
+use oracle_compare::{
+    PACKAGE_VARIABLE, Setup, baseline_path, compare_altered, coverage_path, differences,
+    documentation_problems,
+};
 
 fn main() -> ExitCode {
     let mode = std::env::args().nth(1).unwrap_or_default();
@@ -20,11 +25,14 @@ fn main() -> ExitCode {
 }
 
 fn run(mode: &str) -> Result<String, String> {
-    if mode != "check" && mode != "record" {
-        return Err("usage: oracle-compare check | record".into());
+    if !["check", "record", "coverage"].contains(&mode) {
+        return Err("usage: oracle-compare check | record | coverage".into());
     }
     let setup = Setup::from_environment()?
         .ok_or_else(|| format!("set {PACKAGE_VARIABLE} to the official ZIP"))?;
+    if mode == "coverage" {
+        return coverage(&setup);
+    }
     let result = setup.run()?;
     let problems = documentation_problems(&result);
     if !problems.is_empty() {
@@ -44,6 +52,31 @@ fn run(mode: &str) -> Result<String, String> {
         Err(changes.join("\n"))
     }
 }
+
+fn coverage(setup: &Setup) -> Result<String, String> {
+    let result = compare_altered(setup)?;
+    let summary = result.summary();
+    if !result.differences.is_empty() {
+        let (count, all) = (result.differences.len(), result.differences.join("\n"));
+        return Err(format!("{summary}{count} differences\n{all}"));
+    }
+    let path = coverage_path();
+    let text = format!("{COVERAGE_HEADER}{}", result.coverage);
+    std::fs::write(&path, text).map_err(|error| error.to_string())?;
+    Ok(format!("{summary}recorded {}", path.display()))
+}
+
+const COVERAGE_HEADER: &str = "\
+# Assertions and reports that no altered example makes fail, neither in the
+# official process nor in StrictInvoice.
+# Written by `oracle-compare coverage`. Only names, line numbers and rule IDs.
+# profile, line in the rule file, ID or -, reason why it can never fail:
+#   always-true: the test is true()
+#   schema: the schema already guarantees it, so the rules do not run otherwise
+#   -: not known to the tool
+# At the end of it: undecided, and how many invoices. The standard allows a result
+# or an error there. Saxon has a result, and StrictInvoice reports a gap.
+";
 
 const HEADER: &str = "\
 # Results of the OFFICIAL validation process, not of StrictInvoice.

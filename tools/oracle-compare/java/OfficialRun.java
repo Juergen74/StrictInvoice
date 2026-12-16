@@ -10,10 +10,15 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
@@ -45,10 +50,11 @@ import org.xml.sax.SAXParseException;
  * Development only. The ZIP is read in memory and nothing is written to disk.
  * Only counts, rule IDs, entry names and hashes are printed, as tab-separated
  * lines. With the argument "altered", it instead validates altered copies of the
- * EN 16931 examples, and prints each with what was changed, for a comparison.
+ * examples, and prints each with what was changed, for a comparison.
  */
 public final class OfficialRun {
     private static final String SCH = "http://purl.oclc.org/dsdl/schematron";
+    private static final String XSD = "http://www.w3.org/2001/XMLSchema";
     private static final String SVRL = "http://purl.oclc.org/dsdl/svrl";
     /** Example folder, schema folder prefix, profile. XRechnung has no rules here. */
     private static final String[][] PROFILES = {
@@ -86,7 +92,9 @@ public final class OfficialRun {
             }
         }
         if (altered) {
-            altered();
+            for (String[] names : PROFILES) {
+                new Alterations(new Profile(names[2], names[1]), names[0]).run();
+            }
             return;
         }
         for (String[] names : PROFILES) {
@@ -111,36 +119,366 @@ public final class OfficialRun {
             replace(xml, "<ram:GrandTotalAmount>", "<ram:GrandTotalAmount>abc"));
     }
 
-    /** Each example as it is, cut off, and with two changes for each of its elements. */
-    private void altered() throws Exception {
-        String[] names = PROFILES[3];
-        Profile profile = new Profile(names[2], names[1]);
-        int number = 0;
-        for (Map.Entry<String, byte[]> file : files.entrySet()) {
-            if (!file.getKey().startsWith(names[0]) || !file.getKey().endsWith(".xml")) {
-                continue;
-            }
-            String label = file.getKey().substring(file.getKey().lastIndexOf('/') + 1);
-            String xml = new String(file.getValue(), StandardCharsets.UTF_8);
-            line("original", HexFormat.of().formatHex(file.getValue()));
-            profile.compare(label + " as it is", xml, "", "");
-            profile.compare(label + " cut off", xml.substring(0, xml.length() / 2), "", "");
-            for (Span span : spans(xml)) {
-                String before = xml.substring(0, span.start);
-                String element = xml.substring(span.start, span.end);
-                String after = xml.substring(span.end);
-                String place = label + " element " + span.number + " " + span.name;
-                profile.compare(place + " removed", before, "", after);
-                if (!span.isLeaf) {
-                    profile.compare(place + " twice", before + element, element, after);
-                    continue;
+    /** A changed copy of an example, with a label that says what was changed. */
+    private record Copy(String label, String xml) { }
+
+    /**
+     * Makes altered copies of the examples of a profile. The schema says which
+     * elements and attributes can be added. The same change to the same path is
+     * made in two examples at most, because the examples are much alike.
+     */
+    private final class Alterations {
+        private static final int REPEATS = 2;
+        private static final int VARIANTS = 6;
+        private static final int RANDOM_COPIES = 6000;
+        private static final String[] VALUES =
+            {"", "0", "-1", "x", "999", " x ", "S", "EUR", "DE", "20250230", "1.005", "102", "VA"};
+        private static final String[] CATEGORIES = {"S", "Z", "E", "AE", "K", "G", "O", "L", "M"};
+
+        private final Profile profile;
+        private final String examples;
+        private final Map<String, Integer> seen = new HashMap<>();
+        private final Random random = new Random(1);
+
+        Alterations(Profile profile, String examples) {
+            this.profile = profile;
+            this.examples = examples;
+        }
+
+        void run() throws Exception {
+            profile.printAssertions();
+            List<Copy> originals = new ArrayList<>();
+            for (Map.Entry<String, byte[]> file : files.entrySet()) {
+                if (file.getKey().startsWith(examples) && file.getKey().endsWith(".xml")) {
+                    String label = file.getKey().substring(file.getKey().lastIndexOf('/') + 1);
+                    String xml = new String(file.getValue(), StandardCharsets.UTF_8);
+                    print(new Copy(label, xml), List.of(new Copy(label + " as it is", xml)));
+                    originals.add(new Copy(label, withoutAttachments(xml)));
                 }
-                String value = xml.substring(span.textStart, span.textEnd);
-                String[] values = {"", "0", "-1", "x", "999", value + "1", " " + value + " ", "S", "EUR", "DE", "20250230", "1.005"};
-                String changed = values[number++ % values.length];
-                profile.compare(place + " = '" + space(changed) + "'",
-                    xml.substring(0, span.textStart), changed, xml.substring(span.textEnd));
             }
+            for (Copy original : originals) {
+                List<Copy> copies = new ArrayList<>();
+                copies.add(new Copy(original.label + " cut off", original.xml.substring(0, original.xml.length() / 2)));
+                for (Span span : spans(original.xml, profile.model)) {
+                    for (Copy copy : changes(original, span)) {
+                        String kind = copy.label.substring(copy.label.indexOf(" element ") + 9);
+                        kind = kind.substring(kind.indexOf(' '));
+                        if (seen.merge(span.path + kind, 1, Integer::sum) <= REPEATS) {
+                            copies.add(copy);
+                        }
+                    }
+                }
+                for (String category : CATEGORIES) {
+                    copies.add(allCategories(original, category));
+                }
+                for (int i = 0; i < RANDOM_COPIES / originals.size(); i++) {
+                    copies.add(several(original));
+                }
+                print(original, copies);
+            }
+        }
+
+        private void print(Copy original, List<Copy> copies) {
+            byte[] bytes = original.xml.getBytes(StandardCharsets.UTF_8);
+            line("original", HexFormat.of().formatHex(bytes));
+            List<String> lines = copies.parallelStream().map(copy -> profile.compare(copy, bytes)).toList();
+            lines.forEach(line -> OUT.print(line + "\n"));
+        }
+
+        /** Attachments only cost time. */
+        private String withoutAttachments(String xml) {
+            return xml.replaceAll("(<ram:AttachmentBinaryObject[^>]*>)[^<]*", "$1AAAA");
+        }
+
+        private Copy allCategories(Copy original, String category) {
+            String xml = original.xml.replaceAll("(<ram:CategoryCode>)[^<]*", "$1" + category);
+            return new Copy(original.label + " all categories " + category, xml);
+        }
+
+        /** Two to six random changes, often after a change that concerns the whole invoice. */
+        private Copy several(Copy original) {
+            Copy copy = original;
+            if (random.nextBoolean()) {
+                copy = allCategories(copy, CATEGORIES[random.nextInt(CATEGORIES.length)]);
+            }
+            if (random.nextInt(8) == 0) {
+                copy = new Copy(copy.label + " unknown currency", copy.xml.replace("EUR", "QQQ"));
+            }
+            if (random.nextInt(3) == 0) {
+                // Many rules ask for a tax number of the seller.
+                String tax = copy.xml.replaceAll("(?s)<ram:SpecifiedTaxRegistration>.*?</ram:SpecifiedTaxRegistration>", "");
+                copy = new Copy(copy.label + " without tax numbers", tax);
+            }
+            for (int left = 2 + random.nextInt(5); left > 0; ) {
+                List<Span> spans = spans(copy.xml, profile.model);
+                // The root and its children would only give schema violations.
+                List<Copy> changes = changes(copy, spans.get(Math.min(2 + random.nextInt(spans.size()), spans.size() - 1)));
+                Copy changed = changes.get(random.nextInt(changes.size()));
+                // Only a copy that fits the schema gets to the rules.
+                if (profile.fitsSchema(changed.xml)) {
+                    copy = changed;
+                    left--;
+                }
+            }
+            return copy;
+        }
+
+        private List<Copy> changes(Copy original, Span span) {
+            String xml = original.xml;
+            String label = original.label + " element " + span.number + " " + span.name;
+            String element = xml.substring(span.start, span.end);
+            List<Copy> copies = new ArrayList<>();
+            copies.add(new Copy(label + " removed", replace(xml, span.start, span.end, "")));
+            copies.add(new Copy(label + " twice", replace(xml, span.end, span.end, element)));
+            if (span.children.isEmpty() && span.textEnd > span.textStart) {
+                Set<String> values = new LinkedHashSet<>(List.of(VALUES));
+                values.addAll(profile.literals.getOrDefault(span.localName(), List.of()));
+                for (String value : values) {
+                    copies.add(new Copy(label + " = '" + value + "'", replace(xml, span.textStart, span.textEnd, value)));
+                }
+            }
+            if (span.type == null) {
+                return copies;
+            }
+            int nameEnd = span.start + 1 + span.name.length();
+            String start = xml.substring(span.start, span.textStart);
+            for (String attribute : span.type.attributes.keySet()) {
+                Matcher present = Pattern.compile("\\s" + attribute + "=(\"[^\"]*\"|'[^']*')").matcher(start);
+                if (present.find()) {
+                    int from = span.start + present.start();
+                    int to = span.start + present.end();
+                    copies.add(new Copy(label + " without @" + attribute, replace(xml, from, to, "")));
+                    Set<String> values = new LinkedHashSet<>(List.of("x", ""));
+                    values.addAll(profile.literals.getOrDefault(attribute, List.of()));
+                    for (String value : values) {
+                        copies.add(new Copy(label + " @" + attribute + " = '" + value + "'",
+                            replace(xml, from, to, " " + attribute + "=\"" + value + "\"")));
+                    }
+                } else {
+                    copies.add(new Copy(label + " with @" + attribute, replace(xml, nameEnd, nameEnd, " " + attribute + "=\"x\"")));
+                }
+            }
+            if (span.textEnd > span.textStart) {
+                for (int i = 0; i < span.type.children.size(); i++) {
+                    Declaration child = span.type.children.get(i);
+                    int at = span.textStart;
+                    for (Span present : span.children) {
+                        int index = span.type.index(present.localName());
+                        if (index >= 0 && index <= i) {
+                            at = present.end;
+                        }
+                    }
+                    copies.add(new Copy(label + " plus small " + child.name, replace(xml, at, at, profile.model.instance(child, false, null))));
+                    copies.add(new Copy(label + " plus full " + child.name, replace(xml, at, at, profile.model.instance(child, true, null))));
+                    copies.add(new Copy(label + " plus two " + child.name, replace(xml, at, at,
+                        profile.model.instance(child, true, random) + profile.model.instance(child, true, random))));
+                    for (int variant = 1; variant <= VARIANTS; variant++) {
+                        copies.add(new Copy(label + " plus variant " + variant + " " + child.name,
+                            replace(xml, at, at, profile.model.instance(child, true, random))));
+                    }
+                }
+            }
+            return copies;
+        }
+
+        private static String replace(String xml, int start, int end, String text) {
+            return xml.substring(0, start) + text + xml.substring(end);
+        }
+    }
+
+    /** What the schema of a profile allows. Enough for the constructs that the official schemas use. */
+    private static final class Model {
+        private static final int MAX_ELEMENTS = 3000;
+        private final Map<String, Type> types = new HashMap<>();
+        private Declaration root;
+        private final StringBuilder namespaces = new StringBuilder();
+
+        private final Map<String, List<String>> literals;
+
+        Model(List<Document> schemas, Map<String, List<String>> literals) {
+            this.literals = literals;
+            for (Document schema : schemas) {
+                String target = schema.getDocumentElement().getAttribute("targetNamespace");
+                namespaces.append(" xmlns:").append(prefix(target)).append("=\"").append(target).append('"');
+                for (Node node = schema.getDocumentElement().getFirstChild(); node != null; node = node.getNextSibling()) {
+                    if (node instanceof Element element) {
+                        String name = element.getAttribute("name");
+                        switch (element.getLocalName()) {
+                            case "element" -> root = declaration(element, target);
+                            case "complexType", "simpleType" -> types.put("{" + target + "}" + name, type(element, target));
+                            default -> { }
+                        }
+                    }
+                }
+            }
+        }
+
+        /** Any prefix that the examples do not use. */
+        private static String prefix(String namespace) {
+            return "n" + Integer.toHexString(namespace.hashCode());
+        }
+
+        private Declaration declaration(Element element, String target) {
+            Declaration declaration = new Declaration();
+            declaration.name = element.getAttribute("name");
+            declaration.prefix = prefix(target);
+            declaration.required = !"0".equals(element.getAttribute("minOccurs"));
+            declaration.single = element.getAttribute("maxOccurs").isEmpty() || "1".equals(element.getAttribute("maxOccurs"));
+            declaration.type = reference(element, element.getAttribute("type"));
+            for (Node node = element.getFirstChild(); node != null; node = node.getNextSibling()) {
+                if (node instanceof Element inner) {
+                    declaration.type = "{" + target + "}" + declaration.name + " inside";
+                    types.put(declaration.type, type(inner, target));
+                }
+            }
+            return declaration;
+        }
+
+        private static String reference(Element element, String name) {
+            int colon = name.indexOf(':');
+            String namespace = element.lookupNamespaceURI(colon < 0 ? null : name.substring(0, colon));
+            return "{" + namespace + "}" + name.substring(colon + 1);
+        }
+
+        private Type type(Element definition, String target) {
+            Type type = new Type();
+            for (Element element : parts(definition, "element")) {
+                type.children.add(declaration(element, target));
+            }
+            for (Element attribute : parts(definition, "attribute")) {
+                type.attributes.put(attribute.getAttribute("name"), "required".equals(attribute.getAttribute("use")));
+            }
+            for (String derivation : new String[] {"extension", "restriction"}) {
+                for (Element element : parts(definition, derivation)) {
+                    type.base = reference(element, element.getAttribute("base"));
+                }
+            }
+            return type;
+        }
+
+        /** The types of all elements with this name. */
+        List<Type> typesOf(String name) {
+            List<Type> found = new ArrayList<>();
+            List<Declaration> declarations = new ArrayList<>(List.of(root));
+            types.values().forEach(type -> declarations.addAll(type.children));
+            for (Declaration declaration : declarations) {
+                if (declaration.name.equals(name)) {
+                    found.add(types.getOrDefault(declaration.type, new Type()));
+                }
+            }
+            return found;
+        }
+
+        /** Without what belongs to the type of an inner element. */
+        private static List<Element> parts(Node definition, String name) {
+            List<Element> found = new ArrayList<>();
+            for (Node child = definition.getFirstChild(); child != null; child = child.getNextSibling()) {
+                if (child instanceof Element element) {
+                    if (name.equals(element.getLocalName())) {
+                        found.add(element);
+                    }
+                    if (!"element".equals(element.getLocalName())) {
+                        found.addAll(parts(element, name));
+                    }
+                }
+            }
+            return found;
+        }
+
+        Type type(String name) {
+            return types.get(name);
+        }
+
+        /**
+         * With `random`, some optional parts are missing, some parts that may occur
+         * more than once do so, and the values are often texts that a rule compares
+         * them with.
+         */
+        String instance(Declaration declaration, boolean full, Random random) {
+            StringBuilder text = new StringBuilder();
+            write(declaration, full, random, text, new HashSet<>(), new int[] {0}, namespaces.toString());
+            return text.toString();
+        }
+
+        private void write(Declaration declaration, boolean full, Random random, StringBuilder text, Set<String> open, int[] count, String more) {
+            count[0]++;
+            String name = declaration.prefix + ":" + declaration.name;
+            text.append('<').append(name).append(more);
+            Type type = type(declaration.type);
+            if (type != null) {
+                for (Map.Entry<String, Boolean> attribute : type.attributes.entrySet()) {
+                    if (attribute.getValue() || full && (random == null || random.nextInt(4) > 0)) {
+                        boolean isDate = attribute.getKey().equals("format") && (random == null || random.nextBoolean());
+                        String value = known(attribute.getKey(), random, isDate ? "102" : "x");
+                        text.append(' ').append(attribute.getKey()).append("=\"").append(value).append('"');
+                    }
+                }
+            }
+            text.append('>');
+            if (type == null || type.children.isEmpty()) {
+                text.append(known(declaration.name, random, value(declaration.type, random)));
+            } else if (open.add(declaration.type)) {
+                for (Declaration child : type.children) {
+                    boolean wanted = full && (random == null || random.nextInt(4) > 0);
+                    if (child.required || wanted && count[0] < MAX_ELEMENTS && !open.contains(child.type)) {
+                        write(child, full, random, text, open, count, "");
+                        while (full && random != null && !child.single && random.nextInt(3) == 0) {
+                            write(child, full, random, text, open, count, "");
+                        }
+                    }
+                }
+                open.remove(declaration.type);
+            }
+            text.append("</").append(name).append('>');
+        }
+
+        private String known(String name, Random random, String otherwise) {
+            List<String> known = literals.getOrDefault(name, List.of());
+            if (random == null || known.isEmpty() || random.nextInt(8) == 0) {
+                return otherwise;
+            }
+            return known.get(random.nextInt(known.size()));
+        }
+
+        private String value(String name, Random random) {
+            Type type = types.get(name);
+            while (type != null) {
+                name = type.base;
+                if (name == null) {
+                    return "";
+                }
+                type = types.get(name);
+            }
+            return switch (name.substring(name.indexOf('}') + 1)) {
+                case "decimal" -> random == null ? "1" : List.of("0", "1", "-1", "1.005").get(random.nextInt(4));
+                case "boolean" -> random == null || random.nextBoolean() ? "true" : "false";
+                case "base64Binary" -> "AAAA";
+                default -> random == null ? "x" : List.of("", "x", "a longer text").get(random.nextInt(3));
+            };
+        }
+    }
+
+    private static final class Declaration {
+        String name;
+        String prefix;
+        String type;
+        boolean required;
+        boolean single;
+    }
+
+    private static final class Type {
+        final List<Declaration> children = new ArrayList<>();
+        /** Whether each attribute is required. */
+        final Map<String, Boolean> attributes = new TreeMap<>();
+        String base;
+
+        int index(String name) {
+            for (int i = 0; i < children.size(); i++) {
+                if (children.get(i).name.equals(name)) {
+                    return i;
+                }
+            }
+            return -1;
         }
     }
 
@@ -151,11 +489,19 @@ public final class OfficialRun {
         int textStart;
         int textEnd;
         int end;
-        boolean isLeaf = true;
+        /** The local names from the root. */
+        String path;
+        /** What the schema says, if it knows the element. */
+        Type type;
+        final List<Span> children = new ArrayList<>();
+
+        String localName() {
+            return name.substring(name.indexOf(':') + 1);
+        }
     }
 
     /** The elements in document order. Enough for the examples, which have no CDATA. */
-    private static List<Span> spans(String xml) {
+    private static List<Span> spans(String xml, Model model) {
         Matcher tags = Pattern.compile("<!--.*?-->|<\\?.*?\\?>|<(/?)([^\\s/>]+)[^>]*?(/?)>", Pattern.DOTALL).matcher(xml);
         List<Span> found = new ArrayList<>();
         List<Span> open = new ArrayList<>();
@@ -165,12 +511,19 @@ public final class OfficialRun {
             }
             Span span;
             if (tags.group(1).isEmpty()) {
-                if (!open.isEmpty()) {
-                    open.get(open.size() - 1).isLeaf = false;
-                }
                 span = new Span();
                 span.number = found.size() + 1;
                 span.name = tags.group(2);
+                span.path = span.localName();
+                Declaration declaration = model == null ? null : model.root;
+                if (!open.isEmpty()) {
+                    Span parent = open.get(open.size() - 1);
+                    parent.children.add(span);
+                    span.path = parent.path + "/" + span.path;
+                    int index = parent.type == null ? -1 : parent.type.index(span.localName());
+                    declaration = index < 0 ? null : parent.type.children.get(index);
+                }
+                span.type = declaration == null ? null : model.type(declaration.type);
                 span.start = tags.start();
                 span.textStart = tags.end();
                 found.add(span);
@@ -178,10 +531,11 @@ public final class OfficialRun {
                     open.add(span);
                     continue;
                 }
-                span.isLeaf = false;
-            } else {
-                span = open.remove(open.size() - 1);
+                span.textEnd = span.textStart;
+                span.end = tags.end();
+                continue;
             }
+            span = open.remove(open.size() - 1);
             span.textEnd = tags.start();
             span.end = tags.end();
         }
@@ -205,6 +559,11 @@ public final class OfficialRun {
         private final Templates templates;
         /** Number of assertions and reports by rule context. */
         private final Map<String, Integer> checks = new HashMap<>();
+        /** The same assertions and reports, with their places. */
+        private final Map<String, List<Assertion>> assertions = new LinkedHashMap<>();
+        private final Model model;
+        /** The texts that the rules compare an element or attribute with, by its name. */
+        private final Map<String, List<String>> literals = new HashMap<>();
 
         Profile(String name, String prefix) throws Exception {
             this.name = name;
@@ -214,21 +573,29 @@ public final class OfficialRun {
             xsltFolder = folder(xslt);
 
             Document rules = dom(files.get(sch));
+            String source = new String(files.get(sch), StandardCharsets.UTF_8);
+            Iterator<Span> places = spans(source, null).stream()
+                .filter(span -> span.localName().equals("assert") || span.localName().equals("report")).iterator();
             int asserts = 0;
             int reports = 0;
             List<String> tests = new ArrayList<>();
             List<Element> ruleElements = elements(rules, SCH, "rule");
             for (Element rule : ruleElements) {
                 int count = 0;
+                List<Assertion> known = new ArrayList<>();
                 for (Node child = rule.getFirstChild(); child != null; child = child.getNextSibling()) {
                     boolean isAssert = "assert".equals(child.getLocalName());
                     if (isAssert || "report".equals(child.getLocalName())) {
                         count++;
                         asserts += isAssert ? 1 : 0;
                         reports += isAssert ? 0 : 1;
-                        tests.add(space(((Element) child).getAttribute("test")));
+                        String test = space(((Element) child).getAttribute("test"));
+                        tests.add(test);
+                        long number = 1 + source.substring(0, places.next().start).chars().filter(c -> c == '\n').count();
+                        known.add(new Assertion(((Element) child).getAttribute("id"), test, number));
                     }
                 }
+                assertions.put(rule.getAttribute("context"), known);
                 if (checks.put(rule.getAttribute("context"), count) != null) {
                     throw new IllegalStateException(sch + ": duplicate context, firings cannot be counted");
                 }
@@ -244,6 +611,34 @@ public final class OfficialRun {
             compiled.sort(null);
             line("source", name, elements(rules, SCH, "pattern").size(), ruleElements.size(), asserts, reports,
                 tests.equals(compiled) ? "xslt-tests-equal" : "xslt-tests-differ");
+
+            List<Document> schemas = new ArrayList<>();
+            for (String file : files.keySet()) {
+                if (file.startsWith(folder) && file.endsWith(".xsd")) {
+                    schemas.add(dom(files.get(file)));
+                }
+            }
+            model = new Model(schemas, literals);
+            Matcher comparisons = Pattern.compile("([A-Za-z]+)\\)?\\s*!?=\\s*\\(?((?:(?:'[^']*'|\"[^\"]*\")[\\s,]*)+)").matcher("");
+            // Rules compare these with each other. The second code is not in any list.
+            for (String currency : new String[] {"currencyID", "InvoiceCurrencyCode", "TaxCurrencyCode"}) {
+                literals.put(currency, new ArrayList<>(List.of("EUR", "QQQ")));
+            }
+            for (Element rule : ruleElements) {
+                for (Element element = rule; element != null; element = next(element)) {
+                    comparisons.reset(element.getAttribute(element == rule ? "context" : "test"));
+                    while (comparisons.find()) {
+                        Matcher texts = Pattern.compile("'([^'<&]*)'|\"([^\"<&]*)\"").matcher(comparisons.group(2));
+                        while (texts.find()) {
+                            String text = texts.group(1) == null ? texts.group(2) : texts.group(1);
+                            List<String> known = literals.computeIfAbsent(comparisons.group(1), key -> new ArrayList<>());
+                            if (!known.contains(text)) {
+                                known.add(text);
+                            }
+                        }
+                    }
+                }
+            }
 
             SchemaFactory factory = SchemaFactory.newInstance(XMLConstants.W3C_XML_SCHEMA_NS_URI);
             factory.setResourceResolver((type, namespace, publicId, systemId, base) -> {
@@ -264,40 +659,133 @@ public final class OfficialRun {
                 .newTemplates(new StreamSource(stream(files.get(xslt)), "memory:/rules.xslt"));
         }
 
-        /**
-         * Prints the label, outcome, counts and findings with their places, and
-         * how the XML is made: bytes from the start of the original, new bytes,
-         * and bytes from its end.
-         */
-        void compare(String label, String before, String changed, String after) throws Exception {
-            byte[] xml = (before + changed + after).getBytes(StandardCharsets.UTF_8);
-            String content = before.getBytes(StandardCharsets.UTF_8).length + "\t"
-                + HexFormat.of().formatHex(changed.getBytes(StandardCharsets.UTF_8)) + "\t"
-                + after.getBytes(StandardCharsets.UTF_8).length;
-            Result result;
-            try {
-                result = run(label, xml);
-            } catch (SAXParseException e) {
-                line(label, "not-well-formed", "-", "-", "-", "", "", content);
-                return;
-            } catch (TransformerException e) {
-                line(label, "error", "-", "-", "-", "", "", content);
-                return;
+        /** The first child of a rule, or the next sibling of an assertion. */
+        private static Element next(Element element) {
+            Node node = element.getLocalName().equals("rule") ? element.getFirstChild() : element.getNextSibling();
+            while (node != null && !(node instanceof Element)) {
+                node = node.getNextSibling();
             }
-            if (result.violations > 0) {
-                line(label, "xsd-invalid", "-", "-", "-", "", "", content);
-                return;
-            }
-            List<String> errors = places(result.errors);
-            errors.addAll(places(result.reports));
-            line(label, "xsd-valid", result.distinct, result.fired, result.instances,
-                String.join("|", errors), String.join("|", places(result.warnings)), content);
+            return (Element) node;
         }
 
+        /** Each assertion and report: profile, line in the rule file, ID, and why it can never fail, if that is known. */
+        void printAssertions() {
+            assertions.forEach((context, rule) -> rule.forEach(it ->
+                line("assertion", name, it.line, it.id.isEmpty() ? "-" : it.id, reason(context, it))));
+        }
+
+        /**
+         * Recognises only the simplest tests: those without a condition, and those
+         * about the number of one child or the presence of one attribute, if the
+         * schema guarantees it for every element with the name of the context.
+         */
+        private String reason(String context, Assertion assertion) {
+            if (assertion.id.isEmpty()) {
+                // A report, which fails if its test is true.
+                return "-";
+            }
+            if (assertion.test.equals("true()")) {
+                return "always-true";
+            }
+            Matcher child = Pattern.compile("count\\(\\w+:(\\w+)\\)\\s*(=|<=|>=)\\s*1").matcher(assertion.test);
+            Matcher presence = Pattern.compile("\\(\\w+:(\\w+)\\)|\\w+:(\\w+)").matcher(assertion.test);
+            Matcher attribute = Pattern.compile("@(\\w+)").matcher(assertion.test);
+            Predicate<Type> holds;
+            if (child.matches()) {
+                boolean least = !child.group(2).equals("<=");
+                boolean most = !child.group(2).equals(">=");
+                holds = type -> holds(type, child.group(1), least, most);
+            } else if (presence.matches()) {
+                String found = presence.group(1) == null ? presence.group(2) : presence.group(1);
+                holds = type -> holds(type, found, true, false);
+            } else if (attribute.matches()) {
+                holds = type -> type.attributes.getOrDefault(attribute.group(1), false);
+            } else {
+                return "-";
+            }
+            // A condition on the last step that compares the child, or an attribute of
+            // the last step, already demands that there is one.
+            String condition = context.substring(context.lastIndexOf(']', context.length() - 1) < context.length() - 1
+                ? context.length() : Math.max(0, context.lastIndexOf('[')));
+            if (child.matches() && condition.matches("\\[\\s*\\w+:" + child.group(1) + "\\s*=\\s*\"[^\"]*\"\\s*\\]")) {
+                boolean most = !child.group(2).equals(">=");
+                holds = type -> holds(type, child.group(1), false, most);
+            }
+            String steps = context.replaceAll("\\[[^\\[\\]]*\\]", "").replaceAll("\\[[^\\[\\]]*\\]", "").strip();
+            String last = steps.substring(Math.max(steps.lastIndexOf(':'), steps.lastIndexOf('/')) + 1);
+            List<Type> types = model.typesOf(last);
+            return !types.isEmpty() && types.stream().allMatch(holds) ? "schema" : "-";
+        }
+
+        private static boolean holds(Type type, String child, boolean least, boolean most) {
+            int index = type.index(child);
+            if (index < 0) {
+                return !least;
+            }
+            Declaration found = type.children.get(index);
+            return (!least || found.required) && (!most || found.single);
+        }
+
+        /**
+         * The label, outcome, counts and findings with their places, and how the
+         * XML is made: bytes from the start of the original, new bytes, and bytes
+         * from its end. The outcome of an error has its code.
+         */
+        String compare(Copy copy, byte[] original) {
+            byte[] xml = copy.xml.getBytes(StandardCharsets.UTF_8);
+            int most = Math.min(xml.length, original.length);
+            int before = 0;
+            while (before < most && xml[before] == original[before]) {
+                before++;
+            }
+            int after = 0;
+            while (after < most - before && xml[xml.length - 1 - after] == original[original.length - 1 - after]) {
+                after++;
+            }
+            String content = before + "\t" + HexFormat.of().formatHex(xml, before, xml.length - after) + "\t" + after;
+            String outcome;
+            try {
+                Result result = run(copy.label, xml);
+                if (result.violations == 0) {
+                    List<String> errors = places(result.errors);
+                    errors.addAll(places(result.reports));
+                    return String.join("\t", copy.label, "xsd-valid", "" + result.distinct, "" + result.fired,
+                        "" + result.instances, String.join("|", errors), String.join("|", places(result.warnings)), content);
+                }
+                outcome = "xsd-invalid";
+            } catch (SAXParseException e) {
+                outcome = "not-well-formed";
+            } catch (net.sf.saxon.trans.XPathException e) {
+                outcome = "error " + e.showErrorCode();
+            } catch (Exception e) {
+                throw new IllegalStateException(copy.label, e);
+            }
+            return String.join("\t", copy.label, outcome, "-", "-", "-", "", "", content);
+        }
+
+        /** Line of the assertion and path of the element. */
         private List<String> places(List<Element> findings) {
             List<String> places = new ArrayList<>();
             for (Element finding : findings) {
-                places.add(finding.getAttribute("id") + " " + finding.getAttribute("location"));
+                String context = null;
+                int earlier = 0;
+                String id = finding.getAttribute("id");
+                String test = loose(finding.getAttribute("test"));
+                for (Node node = finding.getPreviousSibling(); context == null; node = node.getPreviousSibling()) {
+                    if (node instanceof Element element) {
+                        if (element.getLocalName().equals("fired-rule")) {
+                            context = element.getAttribute("context").replace("\r\n", " ");
+                        } else if (id.equals(element.getAttribute("id")) && test.equals(loose(element.getAttribute("test")))) {
+                            earlier++;
+                        }
+                    }
+                }
+                Assertion found = assertions.get(context).stream()
+                    .filter(it -> it.id.equals(id) && loose(it.test).equals(test)).skip(earlier).findFirst()
+                    .orElseThrow(() -> new IllegalStateException("unknown assertion " + id + ": " + test + " in " + finding.getPreviousSibling()));
+                String location = finding.getAttribute("location")
+                    .replaceAll("\\*:([^\\[]+)\\[namespace-uri\\(\\)='([^']*)'\\]", "Q{$2}$1");
+                places.add(found.line + " " + location);
             }
             return places;
         }
@@ -313,7 +801,15 @@ public final class OfficialRun {
                 ids(result.errors), ids(result.warnings), result.reports.size());
         }
 
-        private Result run(String label, byte[] xml) throws Exception {
+        boolean fitsSchema(String xml) {
+            try {
+                return violations(xml.getBytes(StandardCharsets.UTF_8)).isEmpty();
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        private List<String> violations(byte[] xml) throws Exception {
             List<String> violations = new ArrayList<>();
             Validator validator = schema.newValidator();
             validator.setErrorHandler(new ErrorHandler() {
@@ -322,6 +818,11 @@ public final class OfficialRun {
                 @Override public void fatalError(SAXParseException e) throws SAXParseException { throw e; }
             });
             validator.validate(source(xml));
+            return violations;
+        }
+
+        private Result run(String label, byte[] xml) throws Exception {
+            List<String> violations = violations(xml);
             if (!violations.isEmpty()) {
                 return new Result(violations.size(), 0, 0, 0, List.of(), List.of(), List.of());
             }
@@ -375,7 +876,7 @@ public final class OfficialRun {
         return file.substring(0, file.lastIndexOf('/') + 1);
     }
 
-    private static List<Element> elements(Document document, String namespace, String name) {
+    private static List<Element> elements(Node document, String namespace, String name) {
         List<Element> found = new ArrayList<>();
         collect(document, namespace, name, found);
         return found;
@@ -413,10 +914,17 @@ public final class OfficialRun {
         return text.strip().replaceAll("\\s+", " ");
     }
 
+    /** The XSLT reports a test after evaluating what stands in braces, such as {4}. */
+    private static String loose(String test) {
+        return test.replaceAll("[{},\\s]", "");
+    }
+
     private static String ids(List<Element> failures) {
         List<String> ids = failures.stream().map(failure -> failure.getAttribute("id")).toList();
         return ids.isEmpty() ? "-" : String.join(",", ids);
     }
+
+    private record Assertion(String id, String test, long line) { }
 
     private record Result(int violations, int distinct, int fired, int instances,
         List<Element> errors, List<Element> warnings, List<Element> reports) { }
