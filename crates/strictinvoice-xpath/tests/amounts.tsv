@@ -1,0 +1,1001 @@
+# Generated calculations and their results in Saxon-HE 12.9.
+abs(number('2.67102870544368264133') - abs(xs:decimal('81.97691045572303861323') - number('24')))	double 55.30588175027936
+round(7.6 * 100) div 100	decimal 7.6
+(round(xs:decimal('583.41') * 100) div 100 div round(xs:decimal(number('461.99'))))	decimal 1.26279220779220779221
+round(((0 - 23.74) div 87.1577) * 100) div 100	decimal -0.27
+sum((44764.52, number('381747663.10'), xs:decimal('6.14')))	double 3.8179243376E8
+(abs(abs(46 - xs:decimal('95578')) - xs:decimal('119.78')) div round(sum((number('68350.5664')))))	double 1.3959154950183612
+round(round((number('504.56758404645977912471') - 5)) * 100) div 100	double 500
+round((0 - 212991210.31) * 100) div 100	decimal -212991210.31
+(567 div number('369.91'))	double 1.5328052769592602
+abs(round(590282906.10 * 100) div 100 - 7.68)	decimal 590282898.42
+xs:decimal((round(number('120.21')) div 2))	decimal 60
+round(84816.14 * 100) div 100	decimal 84816.14
+((abs(xs:decimal('165768349.49') - 94.70) div (994635656.70 div xs:decimal('5.68'))) + sum(((0 - 597.91))))	decimal -596.963358201201917558
+round(abs(number('-0.2') - xs:decimal('7.9')) * 100) div 100	double 8.1
+xs:decimal(sum((xs:decimal('36'))))	decimal 36
+abs(round(number('-884')) - round(xs:decimal('927064870')))	double 9.27065754E8
+round(round(77783) * 100) div 100	integer 77783
+(round((number('-4866.4') div 62753.65)) < round(xs:decimal('-90') * 100) div 100)	boolean false
+(round(number('85.5816')) + (xs:decimal('1.4') - xs:decimal('10')))	double 77.4
+round(xs:decimal(8.79) * 100) div 100	decimal 8.79
+round(sum((xs:decimal('-4142.47'), (587 div 111028638.28456310405213703472))) * 100) div 100	decimal -4142.47
+sum(((10 div xs:decimal('-2638.47')), (xs:decimal('-3.4654') div 603592590)))	decimal -0.0037900810500862186005
+(xs:decimal('-17.9125') * (0 - 86972))	decimal 1557885.95
+round(number('394356165.3') * 100) div 100	double 3.943561653E8
+round(xs:decimal(xs:decimal('3')))	decimal 3
+(number('-69605.5') * xs:decimal('10.0'))	double -696055
+abs(abs((0 - 5.46875208396786016081) - (0 - 238.9)) - (xs:decimal('-803740988.34') div 467363807.86))	decimal 235.15098096943272028719
+sum(((0 - 490349414.5), xs:decimal('73'), (0 - 95.72), (0 - 255771842.0), xs:decimal('33')))	decimal -746121246.22
+((number('946.26') div xs:decimal('-37.96')) div (0 - 2))	double 12.46390937829294
+round((0 - 56.6723) * 100) div 100	decimal -56.67
+(number('82') div 93.23)	double 0.8795452107690657
+abs(xs:decimal(round(76029.95)) - round(round(number('65.92')) * 100) div 100)	double 75964
+round((xs:decimal('774.39') * xs:decimal('-92301114')) * 100) div 100	decimal -71477059670.46
+(abs(1.8239 - 45.68) div xs:decimal('773733612'))	decimal 0.0000000566811358842712
+round(abs(31.41355609567795843292 - 5) * 100) div 100	decimal 26.41
+round(((9.74 div number('-572')) div (87765 + (0 - 90.4))))	double -0
+round(xs:decimal('266.569') * 100) div 100	decimal 266.57
+((number('91745.34') div xs:decimal('4.66')) div abs(number('84378.4229') - 444.15))	double 0.23456259906096993
+round(round((number('42555.34') div 997.79) * 100) div 100 * 100) div 100	double 42.65
+round((71286316.50 div number('-1.9181')))	double -3.7165068E7
+abs(round(xs:decimal('40.86')) - (xs:decimal('73') * number('-661416776')))	double 4.8283424689E10
+xs:decimal((0.78 div xs:decimal('2.0')))	decimal 0.39
+xs:decimal(number('-658089803.6210837437862952621'))	decimal -658089803.621083736419677734375
+round(xs:decimal(xs:decimal('434.4')) * 100) div 100	decimal 434.4
+round(number('-461.10') * 100) div 100	double -461.1
+sum((number('87895.56'), number('6.10'), 854.75))	double 88756.41
+abs(abs(number('-3.8085') - 76.13) - round(number('393.72') * 100) div 100)	double 313.78150000000005
+round(abs(5.25093217805503809198 - 974422834.14) * 100) div 100	decimal 974422828.89
+abs((xs:decimal('68') + (0 - 95671627.7)) - xs:decimal('-4.381'))	decimal 95671555.319
+(round(99210.41) = (round(49.74 * 100) div 100 + (xs:decimal('82') * xs:decimal('661.4'))))	boolean false
+((round((0 - 60.9)) + round(xs:decimal('66111.1'))) div xs:decimal(round(xs:decimal('3.93') * 100) div 100))	decimal 16806.615776081424936387
+abs(number('994672610.69') - round(xs:decimal('-0.2')))	double 9.9467261069E8
+xs:decimal(abs((13.71 + number('-4.5285')) - (number('-410.9') div 475766612.1263)))	decimal 9.18150086365875495175714604556560516357421875
+abs(round(number('838')) - (round((0 - 21.2) * 100) div 100 - xs:decimal('6.67')))	double 865.87
+round(((number('0') * 957.5975) div (xs:decimal('151243246') - xs:decimal('9.0'))))	double 0
+(xs:decimal('0.1823') div xs:decimal('75038.28618321878162426491'))	decimal 0.000002429426487099
+xs:decimal(((0 - 772268109.68) div number('-8927424')))	decimal 86.5051452333842263442420517094433307647705078125
+sum(((xs:decimal(number('-740443830')) - xs:decimal(number('-98863')))))	decimal -740344967
+(number('-453') * number('2.3393'))	double -1059.7029
+abs(round(xs:decimal('-43949.24')) - round((0 - 28696.2116) * 100) div 100)	decimal 15252.79
+((number('-5.8') * (0 - 30.9)) - abs(8.66025592965463393104 - xs:decimal('34180.151')))	double -33992.270744070345
+(xs:decimal(round(4.2222)) + (round(1.26 * 100) div 100 div round(number('-283') * 100) div 100))	double 3.999999554770318
+(xs:decimal('-311.63087303359586472076') div xs:decimal('-525.5275'))	decimal 0.592986804750647425150463106117187
+xs:decimal(xs:decimal('89520.76682773508694527041'))	decimal 89520.76682773508694527041
+xs:decimal(xs:decimal(round(xs:decimal('5.36'))))	decimal 5
+(number('-9.83') div xs:decimal('-3271.18'))	double 0.00300503182337872
+sum((xs:decimal('-31782'), xs:decimal('30395'), xs:decimal('77.93')))	decimal -1309.07
+round(number('66837.50') * 100) div 100	double 66837.5
+xs:decimal(round(xs:decimal('-6.27') * 100) div 100)	decimal -6.27
+((sum((xs:decimal('3'), (0 - 22441.7431))) div xs:decimal(751.5)) * round(xs:decimal(2.62) * 100) div 100)	decimal -78.2295501290751829673979
+((xs:decimal('6.4') div xs:decimal('-86.14')) + round(847.4 * 100) div 100)	decimal 847.325702345019735315
+round(number('780272059.4270') * 100) div 100	double 7.8027205943E8
+(round(xs:decimal('3.9') * 100) div 100 div round(xs:decimal('21466')))	decimal 0.0001816826609522035
+xs:decimal(number('-10.48'))	decimal -10.480000000000000426325641456060111522674560546875
+(xs:decimal((0 - 6.58)) * (35.9927639423933642516 - xs:decimal('84.5')))	decimal 319.177613259051663224472
+sum((((0 - 594408214.9) div number('651.6')), round(xs:decimal('82.1352'))))	double -912146.6907612032
+(round((xs:decimal('65115.82402675498038515763') div 4.52) * 100) div 100 - (55034 div number('44425448.76')))	double 14406.158761205535
+sum(((number('-9') div xs:decimal('214.58'))))	double -0.04194239910522882
+round(number('-4') * 100) div 100	double -4
+round(round((0 - 871.85) * 100) div 100)	decimal -872
+round(xs:decimal('336215440') * 100) div 100	decimal 336215440
+round(abs(xs:decimal('-4.7') - abs(xs:decimal('357.6') - number('181.88'))))	double 180
+(xs:decimal('55172.1015') - xs:decimal('-29'))	decimal 55201.1015
+((24 * (0 - 66.92648451482575625211)) div (number('52645.8204') div 965152513.58))	double -2.944701673049374E7
+round(abs(round(xs:decimal('-635.20') * 100) div 100 - round((0 - 10.2515) * 100) div 100))	decimal 625
+xs:decimal(xs:decimal(9))	decimal 9
+round((round(number('95903.99') * 100) div 100 div (number('6.0') - number('-13'))) * 100) div 100	double 5047.58
+(round(xs:decimal('45.349')) div (abs(6 - 903889616.40) - 3158.21411113290387264902))	decimal 0.000000049785014358
+(abs(xs:decimal(18.9) - round(xs:decimal('31.72') * 100) div 100) < 3)	boolean false
+abs(sum((71.10, 5.2, (0 - 10925.2), number('698602686.39'), (0 - 139.5))) - xs:decimal(xs:decimal('-0.8264')))	double 6.985916988164E8
+xs:decimal(xs:decimal(abs((0 - 20.87409179536279179911) - 3.34)))	decimal 24.21409179536279179911
+(round(5.86) * number('7.6512'))	double 45.9072
+xs:decimal(sum((number('265.36'), 238.89, xs:decimal('3'), (0 - 661.3), 9.54)))	decimal -144.509999999999962483343551866710186004638671875
+round(abs(xs:decimal('-1.7') - xs:decimal('-1.0')) * 100) div 100	decimal 0.7
+round(round(xs:decimal('4')) * 100) div 100	decimal 4
+abs((number('73.70') + xs:decimal('-47555.12')) - sum((xs:decimal('-44.45'), number('78817.61'), 2)))	double 126256.58000000002
+xs:decimal((number('4.25') div round(395.10 * 100) div 100))	decimal 0.0000010756770437863832456763801825871951223234646022319793701171875
+round(24.25 * 100) div 100	decimal 24.25
+round(abs(sum((xs:decimal('-134'))) - abs(234.5008 - xs:decimal('231.45'))))	decimal 137
+round((round(48731.4) div xs:decimal(number('-845.63532674280030187635'))))	decimal -58
+round(sum((xs:decimal('-486.1'), xs:decimal('-655320369.8'))) * 100) div 100	decimal -655320855.9
+round(sum(((86 * (0 - 809547993.9838)), abs((0 - 2.5) - 10))) * 100) div 100	decimal -69621127470.11
+round(abs(number('5.17') - number('-4595')))	double 4600
+xs:decimal(xs:decimal('371.2'))	decimal 371.2
+round((number('-612.26') div 2.89))	double -212
+(((0 - 175965812) * xs:decimal('329154315.97')) div round(number('8') * 100) div 100)	double -7.239988310370702E11
+abs(sum(((xs:decimal('49300.7614') * xs:decimal('-34018.4849')))) - round(815.100 * 100) div 100)	decimal 1677138022.34440286
+(xs:decimal(round(number('912150631.100'))) = xs:decimal(round(xs:decimal('-967.75644197197837550244'))))	boolean false
+round(xs:decimal('601007059.85753844976887541664') * 100) div 100	decimal 601007059.86
+round(round((0 - 28.4) * 100) div 100 * 100) div 100	decimal -28.4
+abs(round(496 * 100) div 100 - round(sum(((0 - 57.58), xs:decimal('9397.17'), number('629311940.1590')))))	double 6.29320784E8
+abs((number('-89.65') * 620) - round(number('586') * 100) div 100)	double 56169
+sum((round(xs:decimal('45665.7') * 100) div 100, (number('-79585.38') - xs:decimal('305.0'))))	double -34224.68000000001
+round(round(xs:decimal(73448.28)) * 100) div 100	decimal 73448
+(81694 div number('52657.16'))	double 1.5514319420189011
+(round((0 - 850849890.6) * 100) div 100 div sum((xs:decimal('633484319'), 93.6, 485.7, xs:decimal('-81'))))	decimal -1.343125939823530479
+(abs(xs:decimal(58) - abs(number('70.76') - 59.3)) * round(((0 - 6.3) + (0 - 8.10)) * 100) div 100)	double -670.1759999999999
+(xs:decimal('-254.31') div number('-86527'))	double 0.002939082598495267
+round(round(abs(25791.97 - number('43858.81')) * 100) div 100)	double 18067
+((xs:decimal('132.75') - number('10')) - round(number('-68.5')))	double 190.75
+abs(((0 - 27708.50) - 855076632.34) - (number('-418.2691') div (0 - 81.4739)))	double 8.551043459737803E8
+((49.96 div (99 + (0 - 408.50))) div (36 * xs:decimal('59.20')))	decimal -0.000075742139554740524024024024024024
+(xs:decimal(xs:decimal('2.81705443122235699751')) div xs:decimal(134))	decimal 0.0210227942628534104291791044776119403
+abs(xs:decimal('404554230.3180') - number('1.10372927827158937576'))	double 4.045542292142707E8
+(abs(xs:decimal('21.41') - number('-94221.9')) + number('25500.67'))	double 119743.98
+(xs:decimal('77.6248') div xs:decimal('71.10'))	decimal 1.091769338959212376934
+round((xs:decimal('763.3902') - number('7396.87')) * 100) div 100	double -6633.48
+(round(abs(xs:decimal('-17189.9') - 2) * 100) div 100 = xs:decimal('36.19'))	boolean false
+round(number('102.1') * 100) div 100	double 102.1
+(87 * number('55.3504'))	double 4815.4848
+abs(round(xs:decimal(number('2')) * 100) div 100 - (xs:decimal(75.98) + (10.1333 div 28017.94)))	decimal 73.98036167184311194899
+xs:decimal(xs:decimal('27330581'))	decimal 27330581
+round(xs:decimal('11') * 100) div 100	decimal 11
+((xs:decimal('-754.93') div number('30.94086979586315873417')) - (0 - 22.61))	double -1.7891201598649076
+round(abs(xs:decimal('695.4180') - 35.3320281429188170946) * 100) div 100	decimal 660.09
+round(abs(xs:decimal('7.8') - xs:decimal('-423758002.67')))	decimal 423758010
+round(((0 - 31710.31) div xs:decimal('-3.19150135747248547673')) * 100) div 100	decimal 9935.86
+(xs:decimal('0.9') div number('629967579.50'))	double 1.4286449482278477E-9
+(number('75.28') div xs:decimal('5'))	double 15.056000000000001
+abs(xs:decimal('-160') - xs:decimal('9.17'))	decimal 169.17
+abs(round(xs:decimal('-24592.13') * 100) div 100 - round(number('519158957.82')))	double 5.1918355013E8
+round(round((xs:decimal('-3.19936632467442080688') + xs:decimal('81.8904')) * 100) div 100 * 100) div 100	decimal 78.69
+round(round((8.94 div number('-926.2208')) * 100) div 100 * 100) div 100	double -0.01
+sum((round(round(xs:decimal('682.18') * 100) div 100)))	decimal 682
+(sum((round(605541907))) < round(37.8 * 100) div 100)	boolean false
+abs((0 - 75285587.70986674255584024012) - round(xs:decimal('415100193') * 100) div 100)	decimal 490385780.70986674255584024012
+round(number('-173.52223749203960284955') * 100) div 100	double -173.52
+round((number('-2') + number('-890.12')))	double -892
+(xs:decimal(number('-46.49')) - abs(xs:decimal('-39685995.4') - xs:decimal('-7.105')))	decimal -39686034.78500000000000198951966012828052043914794921875
+(abs(9857.26 - 60055932.35098299381087180332) div round(number('-98252.48') * 100) div 100)	double -0.06111405543247662
+xs:decimal(xs:decimal('0'))	decimal 0
+round(round(335.6 * 100) div 100 * 100) div 100	decimal 335.6
+round((round(number('67')) div abs(xs:decimal('966787520.62') - number('563916413.3027'))))	double 0
+xs:decimal(round(6 * 100) div 100)	integer 6
+sum((number('667348003.8'), number('-56096'), xs:decimal('4.39'), xs:decimal('61372.87')))	double 6.6735328506E8
+xs:decimal(xs:decimal('882.63'))	decimal 882.63
+(xs:decimal('858.52') * xs:decimal('4'))	decimal 3434.08
+abs(round(round(xs:decimal('17'))) - abs(round(xs:decimal('-34111.89')) - 428256278.26))	decimal 428290373.26
+abs(round(xs:decimal('61639.0')) - xs:decimal(number('23.735')))	decimal 61615.2650000000000005684341886080801486968994140625
+(xs:decimal('58') * 63.5)	decimal 3683
+(abs(number('-8.5703') - number('-735798395')) div abs(xs:decimal('97.3262') - 7.2))	double 8.164089758912503E6
+xs:decimal(abs(number('2.7') - 753))	decimal 750.299999999999954525264911353588104248046875
+xs:decimal(round(abs((0 - 30562.10) - xs:decimal('92.60'))))	decimal 30655
+(sum((xs:decimal('-78718.89'), ((0 - 12354) + (0 - 969.78)))) != sum((xs:decimal(3.4))))	boolean true
+round((((0 - 351) div (0 - 897.9930)) * round(number('849361610.2'))))	double 3.31991369E8
+round(xs:decimal(abs(number('-254.5') - 7.93)))	decimal 262
+round((6.88 * xs:decimal('5.66')))	decimal 39
+(round(xs:decimal('441872804.58')) + abs(xs:decimal('948.71') - xs:decimal('965.89')))	decimal 441872822.18
+round(number('10') * 100) div 100	double 10
+round(10 * 100) div 100	integer 10
+(xs:decimal(round(number('714') * 100) div 100) div round(sum((xs:decimal('10'), xs:decimal('155.60')))))	decimal 4.301204819277108434
+abs(number('-2.9') - (number('204.4') div xs:decimal('94.68')))	double 5.0588508660752005
+round((0 - 1.6) * 100) div 100	decimal -1.6
+xs:decimal(abs(90.77938513414918181095 - number('-322.2543')))	decimal 413.033685134149209261522628366947174072265625
+(xs:decimal('0.17') div 994737855)	decimal 0.00000000017089929688
+round(number('806.3898') * 100) div 100	double 806.39
+((0 - 842) div xs:decimal('-78.68987270328304270284'))	decimal 10.700233347370387562
+sum((number('-64.12'), xs:decimal('-167.6')))	double -231.72
+round(abs((59913.4199 * (0 - 220.56949925406616679378)) - round(number('-68803.58241564789106255701'))))	double 1.3146269E7
+sum((round(xs:decimal(number('-859.25')))))	decimal -859
+round(xs:decimal(xs:decimal('89.49')) * 100) div 100	decimal 89.49
+round(xs:decimal(number('79585.7')) * 100) div 100	decimal 79585.7
+round(sum((xs:decimal((0 - 63.94)), abs(number('21053.3') - xs:decimal('-577.1')))) * 100) div 100	double 21566.46
+abs(round(number('395.62')) - sum((xs:decimal('40016.60'))))	double 39620.6
+(xs:decimal('64.14') * 77.4)	decimal 4964.436
+(0.54 * xs:decimal('-8.4'))	decimal -4.536
+xs:decimal(sum((22381.96, xs:decimal('9'), (0 - 510861400.20), number('47289.0'), number('221.795'))))	decimal -510791498.444999992847442626953125
+round(((0 - 12221.65) + number('8.36147710660675929737')) * 100) div 100	double -12213.29
+(number('2') * number('-75134'))	double -150268
+(number('40896.54') * xs:decimal('9.15'))	double 374203.341
+round(xs:decimal('-873037887.61771386706623357646') * 100) div 100	decimal -873037887.62
+abs(round(xs:decimal(85.45)) - xs:decimal((number('9.11') div 21095.6)))	decimal 84.9995681563928022905101723749599074153593392111361026763916015625
+round(abs((0 - 190567242) - 771642022) * 100) div 100	decimal 962209264
+((number('20680.3') div xs:decimal('6.87')) div ((0 - 17978.5443) + number('-77213.1')))	double -0.03162286899011062
+round(abs(54298.95 - xs:decimal('72861.7142')) * 100) div 100	decimal 18562.76
+round(round((xs:decimal('25529.8020') + xs:decimal('9'))) * 100) div 100	decimal 25539
+round(number('748.33') * 100) div 100	double 748.33
+(xs:decimal(xs:decimal('847974296.1671')) < sum((xs:decimal(xs:decimal('62.6')), round(number('86132.64')))))	boolean false
+abs(number('735550289.10') - xs:decimal('84.6'))	double 7.355502045E8
+(xs:decimal('202297164') + number('-923462558'))	double -7.21165394E8
+(sum((number('475875990.20927676738447444595'), 59713.6, number('-10'), 789276724)) * xs:decimal('959.7424'))	double 1.2142780023780781E12
+round(983330212.5 * 100) div 100	decimal 983330212.5
+round(abs(round(0) - xs:decimal((0 - 8.98))) * 100) div 100	decimal 8.98
+abs(xs:decimal('-87.91') - round(xs:decimal('-43482') * 100) div 100)	decimal 43394.09
+xs:decimal(round(abs(99966.38 - number('60')) * 100) div 100)	decimal 99906.380000000004656612873077392578125
+round(round((0 - 43804.0) * 100) div 100)	decimal -43804
+(abs(number('-574615502') - 434821811) div round(xs:decimal('5.9')))	double 1.6823955216666666E8
+abs(abs(sum((66188.39, xs:decimal('-86724.82'), 959.5034)) - xs:decimal(96240)) - round(5450 * 100) div 100)	decimal 110366.9266
+round(round(number('-580.9497')) * 100) div 100	double -581
+xs:decimal(number('189832971.56'))	decimal 189832971.560000002384185791015625
+xs:decimal(xs:decimal('609842700.6922'))	decimal 609842700.6922
+((xs:decimal('4.68155228440318222158') * (0 - 46.96)) + xs:decimal(xs:decimal('10.3159')))	decimal -209.5297952755734371253968
+abs(xs:decimal(number('-10.37')) - xs:decimal((0 - 688.65)))	decimal 678.2800000000000007815970093361102044582366943359375
+((xs:decimal('-635.71') - (0 - 0.43)) div (xs:decimal(number('23')) + sum((xs:decimal('-64')))))	decimal 15.49463414634146341463
+(xs:decimal(round(xs:decimal('679') * 100) div 100) + ((494 div 66172.70) div xs:decimal('2')))	decimal 679.0037326571229525165
+round(round(xs:decimal('1.8')) * 100) div 100	decimal 2
+(round(xs:decimal('1359.10') * 100) div 100 div (xs:decimal('1.12') div number('-7670.9499')))	double -9.308560722401783E6
+(abs(xs:decimal('845.93') - 71473.9) - round(number('-8.4')))	double 70635.97
+xs:decimal(xs:decimal(xs:decimal('71.9')))	decimal 71.9
+((81293.65 div 83251.9313) div abs(9.7 - (0 - 6.3)))	decimal 0.0610298529494894733125
+round(xs:decimal(xs:decimal('351757783.4494')))	decimal 351757783
+round(sum((number('-40.6198'), xs:decimal('-9.5083'), 47.0, number('-967.4831'))))	double -971
+(xs:decimal(2.5) div xs:decimal(98.75))	decimal 0.025316455696202532
+sum(((((0 - 911.33) * number('-52152')) div (32.12 - xs:decimal('-987576727')))))	double 0.04812555755397737
+abs(xs:decimal('-859.5') - xs:decimal('2.17'))	decimal 861.67
+(round((0 - 4309.6)) div (xs:decimal('86354.7') div xs:decimal('94467.7')))	decimal -4714.92329890556043853
+round((589196078 - (0 - 75854492.82)) * 100) div 100	decimal 665050570.82
+abs(number('57890.30') - number('37631.66'))	double 20258.64
+((xs:decimal('-380143299') + (0 - 45472)) div xs:decimal((0 - 237.80)))	decimal 1598775.319596299411269975
+(((0 - 6.4874) div xs:decimal('137.3333407254359310587')) + round(5 * 100) div 100)	decimal 4.952761653028087675
+xs:decimal(xs:decimal('806.3498'))	decimal 806.3498
+((0 - 16321.7088) - round(number('406858213.8') * 100) div 100)	double -4.068745355088E8
+round((number('977401865.78') + xs:decimal('-9.5')) * 100) div 100	double 9.7740185628E8
+xs:decimal((xs:decimal('372') * 162.4729))	decimal 60439.9188
+abs(abs(number('-7.81') - (0 - 897991055)) - round(xs:decimal('680.5647') * 100) div 100)	double 8.979903666300001E8
+xs:decimal(xs:decimal('91.52438972176925651124'))	decimal 91.52438972176925651124
+round(sum((xs:decimal(xs:decimal('62.21')), round((0 - 9.60374779372481458405) * 100) div 100)))	decimal 53
+round(3.83698037880925944680 * 100) div 100	decimal 3.84
+abs(round(82.57475107940941021319 * 100) div 100 - sum(((0 - 37468.68), number('2.78'))))	double 37548.47
+(xs:decimal('86628.80292437570123956534') div number('680.60'))	double 127.28298989770158
+(xs:decimal(xs:decimal(number('503710776'))) * (xs:decimal('-5') + xs:decimal('352769292.4')))	decimal 177693691505221022.4
+round(76995.6376851670473920750 * 100) div 100	decimal 76995.64
+((xs:decimal('8.7') - 682) div xs:decimal((0 - 749.71948198895634425732)))	decimal 0.898069232793283565
+((xs:decimal('7.72') div 13.8) != round(round((0 - 26.96))))	boolean true
+round(xs:decimal(round(number('-78523.69') * 100) div 100))	decimal -78524
+round((0 - 89) * 100) div 100	decimal -89
+(xs:decimal(xs:decimal('-439.60')) div 18910.2)	decimal -0.02324671341392476
+xs:decimal(abs(xs:decimal('-303831592') - number('3.67')))	decimal 303831595.670000016689300537109375
+(number('457.1') div number('-75670'))	double -0.006040703052728955
+(xs:decimal('16667.74100962205594046131') + (number('914.7449') + (0 - 1.76)))	double 17580.725909622055
+(sum((number('96.76'), 90537, number('10.94'))) div (number('58.9961') - xs:decimal('4')))	double 1648.2023270741015
+round((round(0.9818 * 100) div 100 div (number('-5.43930460855751915365') * xs:decimal('47.6'))))	double -0
+round((abs(91.28493651328850830398 - number('-63330727.645')) div xs:decimal('917.6')) * 100) div 100	double 69017.89
+sum((xs:decimal('522776946.3'), round(number('5.60') * 100) div 100))	double 5.2277695190000004E8
+sum((number('386441984.82'), number('7.82'), (0 - 81.5338), 82724.8))	double 3.865246359062E8
+(round(8.7 * 100) div 100 div round(xs:decimal('810797538') * 100) div 100)	decimal 0.00000000000107301756508
+(number('409142856') - number('4'))	double 4.09142852E8
+(sum((277635058, 83.8)) div round(xs:decimal(number('416427990.2')) * 100) div 100)	decimal 0.0000666706245338260646
+round(17.6 * 100) div 100	decimal 17.6
+xs:decimal(number('0.1'))	decimal 0.1000000000000000055511151231257827021181583404541015625
+round(round(xs:decimal('83515347.4') * 100) div 100 * 100) div 100	decimal 83515347.4
+(xs:decimal('9.90') + abs(xs:decimal('7') - (0 - 827224843.8419)))	decimal 827224860.7419
+round((round((0 - 10.89777237687599825248) * 100) div 100 div sum((xs:decimal('-48643653.3155')))))	decimal 0
+xs:decimal(number('6.96'))	decimal 6.95999999999999996447286321199499070644378662109375
+round(xs:decimal(abs(number('-614.7') - xs:decimal('22.9467'))))	decimal 638
+xs:decimal(number('14133.46'))	decimal 14133.4599999999991268850862979888916015625
+round(round(abs(xs:decimal('35.94') - xs:decimal('-761.9')) * 100) div 100 * 100) div 100	decimal 797.84
+round(number('1.5408') * 100) div 100	double 1.54
+xs:decimal(sum((number('107.98'), 309605230.74584552768551515889, number('-178270061.1'))))	decimal 131335277.6258455812931060791015625
+(xs:decimal(4.26217823106138819564) div (round(number('63')) + round(10.2338 * 100) div 100))	double 0.058202625031563406
+round(number('65.96') * 100) div 100	double 65.96
+xs:decimal(sum(((0 - 0.92022798551641401561), xs:decimal('-62745.6260'), 56.1004, 5, xs:decimal('-10.56'))))	decimal -62696.00582798551641401561
+(xs:decimal(number('3.64')) - xs:decimal(number('901.2')))	decimal -897.560000000000045350390109888394363224506378173828125
+round(sum((xs:decimal('7'), number('14233.8'), (0 - 27930.90))) * 100) div 100	double -13690.1
+abs((xs:decimal('1') div number('54.87')) - round(532.7 * 100) div 100)	double 532.6817751047932
+round(abs(number('-1.71225219447907401533') - xs:decimal('-46415')) * 100) div 100	double 46413.29
+(round(((0 - 85) div (0 - 28.11077448903272101877))) div round(round((0 - 2.46) * 100) div 100 * 100) div 100)	decimal -0.00012195121951219512
+round(round((0 - 61223) * 100) div 100 * 100) div 100	decimal -61223
+xs:decimal(xs:decimal('19.1731'))	decimal 19.1731
+((xs:decimal('50.68688570657173728878') + 42.28) + xs:decimal(number('3.25824381647807364218')))	decimal 96.22512952304981110645734113964252173900604248046875
+round(round(xs:decimal(xs:decimal('52.6074'))))	decimal 53
+xs:decimal(xs:decimal('38.73'))	decimal 38.73
+abs(xs:decimal(xs:decimal('945263129')) - xs:decimal('433'))	decimal 945262696
+round((579480166 div xs:decimal('690.90')))	decimal 838732
+xs:decimal(xs:decimal(xs:decimal('-51.52909616078716821344')))	decimal -51.52909616078716821344
+round(539848148.59 * 100) div 100	decimal 539848148.59
+sum((number('430828164.70'), 153.53084441588987303156, xs:decimal('44980.0'), xs:decimal('52.77'), 0.12))	double 4.3087335112084436E8
+(xs:decimal(33146.0) div round(9.66 * 100) div 100)	decimal 0.34312629399585921325
+xs:decimal(xs:decimal('-42318.40'))	decimal -42318.4
+round(abs((1.95 * 53.60) - round(37.1 * 100) div 100) * 100) div 100	decimal 67.42
+round(xs:decimal((number('85204.89') div (0 - 784))))	decimal -109
+round(sum((round(9417.4 * 100) div 100, round(69675.3503 * 100) div 100)) * 100) div 100	decimal 79092.75
+xs:decimal(round(xs:decimal('5') * 100) div 100)	decimal 5
+xs:decimal(xs:decimal('64.31'))	decimal 64.31
+(3.5245 * xs:decimal('122.45'))	decimal 431.575025
+round((12576.5416 - (0 - 56.24)) * 100) div 100	decimal 12632.78
+round(number('-250502914.84084477578804694181') * 100) div 100	double -2.5050291484E8
+(number('820397410') div 19)	double 4.317881105263158E7
+(number('26.26') div (0 - 67382564.989))	double -3.8971505469236545E-7
+xs:decimal((xs:decimal('2.96') - (0 - 63.66677591624397039209)))	decimal 66.62677591624397039209
+round(sum((number('-94555.65'), number('94427.75'))))	double -128
+xs:decimal((abs(number('93.72') - 775.38) div round(xs:decimal('-996773416.1069'))))	decimal -0.000000683866552877650152160123910027866855898537323810160160064697265625
+xs:decimal(xs:decimal('-5.2'))	decimal -5.2
+(xs:decimal('761') * xs:decimal('37103.30248434936349842159'))	decimal 28235613.19058986562229882999
+abs((xs:decimal(64230211.27) - round(336.2)) - round(sum((number('298.31'))) * 100) div 100)	double 6.422957696E7
+abs(round(xs:decimal('724.8')) - (347534966.21 div number('-10.14945349969588140873')))	double 3.424246680613897E7
+round((round(58.86) div (0 - 9.35)) * 100) div 100	decimal -6.31
+sum((round(xs:decimal('4')), abs(xs:decimal('-264132025.7892') - number('-37883.78'))))	double 2.640941460092E8
+round(5080.86 * 100) div 100	decimal 5080.86
+round(73.21 * 100) div 100	decimal 73.21
+xs:decimal((1.31 * number('59397')))	decimal 77810.0700000000069849193096160888671875
+(xs:decimal(88593) div (0.9052 - number('97935')))	double -0.9046185619106779
+(number('-27.46') div number('942378356.91'))	double -2.9139039323907685E-8
+round((sum((995511210.2483, (0 - 558.15))) - (number('-28598') div xs:decimal('-16'))))	double 9.95508865E8
+xs:decimal(number('888961022.6'))	decimal 888961022.60000002384185791015625
+abs(xs:decimal('-77.8') - sum((xs:decimal('-775762963.21'), xs:decimal('12048.57'), xs:decimal('10.4'), 133)))	decimal 775750693.44
+round(34.81 * 100) div 100	decimal 34.81
+xs:decimal(abs(xs:decimal('566775280.67') - 8.92))	decimal 566775271.75
+round(round(xs:decimal(number('3.5899')) * 100) div 100 * 100) div 100	decimal 3.59
+round((214 div number('945150091.47209668276293630497')) * 100) div 100	double 0
+round((number('878184551') - xs:decimal('3')) * 100) div 100	double 8.78184548E8
+(xs:decimal('18.73381257269575778750') div number('82'))	double 0.22846112893531412
+round(number('6.6715') * 100) div 100	double 6.67
+xs:decimal(xs:decimal('452.74920092662481176847'))	decimal 452.74920092662481176847
+xs:decimal(round(number('78.9') * 100) div 100)	decimal 78.900000000000005684341886080801486968994140625
+sum(((0 - 835976753.1761819911500479633), (2.1 + xs:decimal('93927.37')), round(xs:decimal('98.82'))))	decimal -835882724.7061819911500479633
+round((0 - 69005.25) * 100) div 100	decimal -69005.25
+xs:decimal((number('162.54311022861977967078') div 937219150.46))	decimal 0.00000017343127287661736661412395683889986486292400513775646686553955078125
+xs:decimal(xs:decimal((0 - 37)))	decimal -37
+xs:decimal(round(round(xs:decimal('8.1') * 100) div 100))	decimal 8
+((xs:decimal('175518305.45') div 99) div (number('9.59') div xs:decimal('13.7423')))	double 2.5405517205269956E6
+abs(number('19968') - number('-510'))	double 20478
+round(round(number('23.8847') * 100) div 100)	double 24
+round(xs:decimal((number('-930.13') * number('668.1269'))))	decimal -621445
+xs:decimal(abs(xs:decimal('21433.17') - 33.1568))	decimal 21400.0132
+((number('3.61') + number('-47')) * round((0 - 690168993.9298)))	double 2.994643264966E10
+(abs(number('35.2007') - number('0')) - (80 div xs:decimal('18.9')))	double 30.967895767195763
+xs:decimal(xs:decimal('-1'))	decimal -1
+abs(xs:decimal('16077.46') - (number('-9.6') div number('737.73')))	double 16077.473012890894
+round(abs((0 - 9.75) - xs:decimal('88.7')) * 100) div 100	decimal 98.45
+round(xs:decimal('96') * 100) div 100	decimal 96
+(round((0 - 88.3)) div abs(xs:decimal('1.65067257417645828568') - number('424.22')))	double -0.20824985224571754
+round(round(xs:decimal(xs:decimal('448.6871')) * 100) div 100 * 100) div 100	decimal 448.69
+xs:decimal((xs:decimal('-6.3129') - xs:decimal('-159')))	decimal 152.6871
+(sum((xs:decimal('-4.6'), xs:decimal('-478.1'))) + round(31937.7219))	decimal 31455.3
+abs((number('44698.14') + 926894119.753) - (xs:decimal('7.6152464564678852459') div (0 - 6)))	double 9.269388191622077E8
+(xs:decimal(62.1363) div xs:decimal(3.8))	decimal 16.351657894736842105263
+(number('-28069.3') div (0 - 16))	double 1754.33125
+(xs:decimal('-934826946') div xs:decimal('629014976.62'))	decimal -1.486175974733184883
+xs:decimal(xs:decimal(xs:decimal('886.71794409078671874773')))	decimal 886.71794409078671874773
+xs:decimal(round(sum(((0 - 24624631.32), number('2.95'), (0 - 16.4873), number('17651.30')))))	decimal -24606994
+(xs:decimal('1.1081') + number('-547.10'))	double -545.9919
+((number('771.57422742460211561319') div xs:decimal('88015.85')) div xs:decimal((0 - 26521)))	double -3.305422124366488E-7
+xs:decimal((89.49 div xs:decimal('-61134.87')))	decimal -0.001463812714413231
+abs(xs:decimal((89100.50 + 623.71156857312807449827)) - xs:decimal((13.92 div number('810.5005'))))	decimal 89724.19439400013274630434493133948082686401903629302978515625
+round(round(xs:decimal(number('209'))))	decimal 209
+xs:decimal((xs:decimal('896.7943') div (0 - 498.0)))	decimal -1.8007917670682730923695
+round(round(xs:decimal('-98978.36') * 100) div 100)	decimal -98978
+(round(round(xs:decimal('-613'))) - xs:decimal((number('753669662.25453743059454877193') div 92783.40)))	decimal -8735.8933435780272702686488628387451171875
+(xs:decimal('4.13') div 84.8)	decimal 0.0487028301886792453
+sum((abs(76990 - number('8.36')), sum((xs:decimal('59.64'))), 581.44, (xs:decimal('8') * number('-94.96'))))	double 76863.04000000001
+round(sum((xs:decimal('6.309'), number('220.63106399083401075297'))))	double 227
+sum((xs:decimal('81672.1876'), sum((xs:decimal('47135.7522')))))	decimal 128807.9398
+round((round((0 - 10) * 100) div 100 + (0.6 div (0 - 114003830.0))) * 100) div 100	decimal -10
+round(number('38646.673') * 100) div 100	double 38646.67
+xs:decimal(round(83.45 * 100) div 100)	decimal 83.45
+(xs:decimal(xs:decimal('90853.9')) - (xs:decimal('50') div xs:decimal('99')))	decimal 90853.394949494949494949
+sum((xs:decimal(number('930.4'))))	decimal 930.3999999999999772626324556767940521240234375
+xs:decimal(((xs:decimal('-232.30') div 5106.48) * (xs:decimal('242992640.9') - number('-10104'))))	decimal -11054491.08588890917599201202392578125
+xs:decimal((xs:decimal('-41.81') div number('6.25')))	decimal -6.6896000000000004348521542851813137531280517578125
+round((xs:decimal('82290682.8605') * number('-916.10')))	double -7.5386494569E10
+(round(abs(310469686.5 - 2.13)) + round((0 - 92053361.36) * 100) div 100)	decimal 218416322.64
+xs:decimal((56558.76 + number('-519.20')))	decimal 56039.5600000000049476511776447296142578125
+sum((xs:decimal(xs:decimal('-222882141.7343'))))	decimal -222882141.7343
+((xs:decimal('2.9') * 40022.84441930276715348290) div abs(xs:decimal('-4.7409') - 99.80))	decimal 1110.2472698817211708058798996373668105
+((0.83 div xs:decimal('-455')) div ((0 - 138.85) * (0 - 321844958.14185408072389579755)))	decimal -0.00000000000004082
+round(sum((xs:decimal('79215.95'))) * 100) div 100	decimal 79215.95
+round(round(round(xs:decimal('273519531.12386461125260710992') * 100) div 100 * 100) div 100)	decimal 273519531
+xs:decimal((30.36 * xs:decimal('7.6838')))	decimal 233.280168
+xs:decimal(xs:decimal('-84779.29'))	decimal -84779.29
+sum((xs:decimal(xs:decimal('-45202.42')), round(15669.4), (number('37128') div xs:decimal('29.70'))))	double -28283.318989898988
+round(round(xs:decimal(number('-88911.8'))) * 100) div 100	decimal -88912
+(number('16567.5') * xs:decimal(19.100))	double 316439.25
+sum((xs:decimal('-76331'), xs:decimal('58642.84')))	decimal -17688.16
+round(xs:decimal(5.15) * 100) div 100	decimal 5.15
+round(round((0 - 2.42608295569460218615) * 100) div 100 * 100) div 100	decimal -2.43
+round(number('72371.30') * 100) div 100	double 72371.3
+round(round(xs:decimal('-10.0') * 100) div 100 * 100) div 100	decimal -10
+round(round(sum((5.62, number('-1.2'))) * 100) div 100)	double 4
+abs(xs:decimal('-420557514') - xs:decimal('-5.3'))	decimal 420557508.7
+(round(round(number('684143068.35') * 100) div 100) <= sum((round(7.62 * 100) div 100)))	boolean false
+sum((round(xs:decimal('68.36') * 100) div 100, ((0 - 97216.93) div (0 - 1.34)), round(140)))	decimal 72758.307761194029850746
+round((((0 - 608.50) - 79538563.4063) div (number('-913.22') div number('64.84'))) * 100) div 100	double 5.6474014E6
+round(round(sum((number('77170.3'), 444)) * 100) div 100 * 100) div 100	double 77614.3
+(sum((number('1.86'))) - sum((xs:decimal('84168354.16'), xs:decimal('7.15'), 601732481.69, (0 - 553.3960))))	double -6.85900287744E8
+xs:decimal(number('33523.1'))	decimal 33523.0999999999985448084771633148193359375
+abs((xs:decimal('5') div xs:decimal('75.7903')) - round(number('-3.38') * 100) div 100)	double 3.4459715029495857
+round(number('335785828') * 100) div 100	double 3.35785828E8
+(round(number('41.5')) - xs:decimal('440046303.14'))	double -4.4004626114E8
+abs(round(44448.1 * 100) div 100 - abs(567.48223898563571538708 - number('-8.62')))	double 43871.99776101436
+(round(xs:decimal('56139.70') * 100) div 100 - xs:decimal(28.9))	decimal 56110.8
+round(round(98162111.72956544292962987776 * 100) div 100)	decimal 98162112
+(round(number('74468.5')) * (39.35 * xs:decimal('-4.39')))	double -1.28642591085E7
+xs:decimal(number('-67802.10'))	decimal -67802.10000000000582076609134674072265625
+(round(xs:decimal('503122108.70271616915854223129') * 100) div 100 * xs:decimal('50.1612'))	decimal 25237208718.92244
+xs:decimal(xs:decimal(number('10')))	decimal 10
+xs:decimal(xs:decimal('37'))	decimal 37
+(number('82150.60') * 52.5264)	double 4.31507527584E6
+round((xs:decimal('26832.2') - xs:decimal('231.3')) * 100) div 100	decimal 26600.9
+sum((abs(xs:decimal(number('-168.68')) - round(617499562 * 100) div 100)))	decimal 617499730.68000000000000682121026329696178436279296875
+xs:decimal((xs:decimal(13.38) div xs:decimal(83.6)))	decimal 0.1600478468899521531
+sum((abs(xs:decimal('-18.3') - number('165947698.7469'))))	double 1.659477170469E8
+abs(xs:decimal(xs:decimal('986.56')) - round(89.54 * 100) div 100)	decimal 897.02
+(((0 - 63490.0) div (0 - 39.48)) * xs:decimal('-2.97177635245107839706'))	decimal -4779.08005615802855697374848403761297525146
+abs(xs:decimal((0 - 35266.81)) - sum((34194.29, number('-3352.4'))))	double 66108.7
+xs:decimal((4.33 div round(xs:decimal('39052.66'))))	decimal 0.00011087496479143728
+(round(92457.15) div (14005.88 - number('301.9')))	double 6.746726133575794
+round((round(85366.9 * 100) div 100 + 206121867.4))	decimal 206207234
+(46747.8 div xs:decimal(number('77.8')))	decimal 600.871465295629842002
+round(abs(number('781188196.51') - xs:decimal('-552.19')) * 100) div 100	double 7.811887487E8
+round((number('203727391') div xs:decimal('-870.36')))	double -234073
+sum((number('-2'), number('-400009469')))	double -4.00009471E8
+(xs:decimal('-795916195.34020572516200654314') * 47636.10)	decimal -37914343472845.573944389859889671354
+(round(number('-73362.17434795435611051409') * 100) div 100 - round(3.4818 * 100) div 100)	double -73365.65
+round((0 - 310108035.4537620904050532684) * 100) div 100	decimal -310108035.45
+sum((abs(number('-41779.61') - 43.0), xs:decimal(1.44)))	double 41824.05
+round((xs:decimal('-13.55') - (0 - 4.10)) * 100) div 100	decimal -9.45
+sum((round(number('51963036.78') * 100) div 100, round(xs:decimal(81.15))))	double 5.196311778E7
+(((0 - 657929914.1) - xs:decimal('-27569')) - (5.1 div xs:decimal('235168023.4')))	decimal -657902345.100000021686621873
+(xs:decimal('2392.39') * round(xs:decimal('862') * 100) div 100)	decimal 2062240.18
+(abs(xs:decimal('14310096.8628') - (0 - 64.5538)) * abs(xs:decimal('4.63') - xs:decimal('-396909062.16')))	decimal 5679832813476970.414714
+sum((number('21'), number('8.7604'), xs:decimal('-17295080.6758')))	double -1.72950509154E7
+round(4.92 * 100) div 100	decimal 4.92
+round((0 - 31519) * 100) div 100	decimal -31519
+(xs:decimal(82) <= (((0 - 505302517) div (0 - 56)) div 0.11))	boolean true
+round((number('-60.28') - number('80048.17')) * 100) div 100	double -80108.45
+round(sum((round(number('1.59')), (xs:decimal('-9') - 909.40), xs:decimal('27687.65'))) * 100) div 100	double 26771.25
+round(number('15210.3') * 100) div 100	double 15210.3
+round((0 - 0.9) * 100) div 100	decimal -0.9
+abs(number('-87247.5') - xs:decimal('-130.3'))	double 87117.2
+xs:decimal(sum((xs:decimal('6.33'), 710647819.66)))	decimal 710647825.99
+round(sum((number('584672236.66'))) * 100) div 100	double 5.8467223666E8
+((0 - 997) div abs(992244955 - number('79786.7')))	double -0.000001004873010920434
+xs:decimal(round(xs:decimal('79743.63')))	decimal 79744
+round(round(xs:decimal('-70534.7')) * 100) div 100	decimal -70535
+sum((xs:decimal(145.10), (number('-831066470.4') - 33514.40), (xs:decimal('89.3325') + xs:decimal('14'))))	double -8.310997363675E8
+round(round(xs:decimal(number('351740888')) * 100) div 100 * 100) div 100	decimal 351740888
+round(round(abs(98 - xs:decimal('-643'))) * 100) div 100	decimal 741
+round(xs:decimal('30744.3') * 100) div 100	decimal 30744.3
+round(xs:decimal('-15.3785') * 100) div 100	decimal -15.38
+round(abs(number('-662.88') - xs:decimal('2.89')))	double 666
+(number('28411.58') div number('93503.20'))	double 0.30385676639943876
+xs:decimal(number('30271.6500'))	decimal 30271.6500000000014551915228366851806640625
+xs:decimal(xs:decimal(16813.1348))	decimal 16813.1348
+xs:decimal(sum(((number('168.54564902341065490399') div (0 - 64902.5176)))))	decimal -0.0025969046387718346113882006420681136660277843475341796875
+round(xs:decimal(abs((0 - 308.9) - xs:decimal('13157.5513'))))	decimal 13466
+abs(xs:decimal('69.61') - xs:decimal('81.91'))	decimal 12.3
+(abs(sum((18.83, xs:decimal('2.1'))) - round(xs:decimal('579.10'))) < xs:decimal(number('647476021.420')))	boolean true
+xs:decimal((xs:decimal(xs:decimal('7.61324245846796408863')) div xs:decimal(number('-218367993.1519'))))	decimal -0.000000034864278178
+((0 - 46.10) * number('190.5728'))	double -8785.40608
+abs((75263.48 + 989.78) - round(47340.5827 * 100) div 100)	decimal 28912.68
+(abs(xs:decimal(xs:decimal('40')) - sum((xs:decimal('29072.5')))) div (418.80 - xs:decimal('3')))	decimal 69.823232323232323232
+abs(xs:decimal('-3.33') - xs:decimal('263.72708665958830404953'))	decimal 267.05708665958830404953
+round(4.5 * 100) div 100	decimal 4.5
+round(round(xs:decimal('784213064.8875') * 100) div 100)	decimal 784213065
+(xs:decimal('6') * number('-881159483.53'))	double -5.28695690118E9
+sum((300323230.34, number('-8492.74'), number('859717947.19575953874602627475'), number('66406')))	double 1.1600990907957594E9
+xs:decimal(number('-734625370.81'))	decimal -734625370.809999942779541015625
+round(80.24 * 100) div 100	decimal 80.24
+round(round((7.49397740161877388442 div xs:decimal('134.96743146179856128599'))))	decimal 0
+xs:decimal(xs:decimal(446.28))	decimal 446.28
+(sum((number('40196.37'))) div xs:decimal(number('98958.3417')))	double 0.40619486249939857
+(number('-6.88') * 31372.92)	double -215845.68959999998
+round((round(number('250983587.13')) div abs(number('417.28') - 94148.14)))	double 2678
+sum((abs(number('-20228.9349') - abs(number('415.7721') - (0 - 36572.6)))))	double 57217.307
+(round(689.34) div number('682763728.2137'))	double 0.0000010091338650965185
+sum((xs:decimal('-1'), xs:decimal('260941780.6279'), xs:decimal('-9')))	decimal 260941770.6279
+round(round(xs:decimal('15283.77')) * 100) div 100	decimal 15284
+abs(round(round(xs:decimal('7.10') * 100) div 100) - xs:decimal(88672.66417693471886845192))	decimal 88665.66417693471886845192
+abs(number('327') - xs:decimal('-6.12'))	double 333.12
+round((xs:decimal(xs:decimal('110.5804287116715224008')) div abs(708.1714 - xs:decimal('952778588'))))	decimal 0
+abs(round(xs:decimal('-632.49') * 100) div 100 - 18062.1)	decimal 18694.59
+(xs:decimal('-602312046.9') * xs:decimal('10.8'))	decimal -6504970106.52
+round((90.8 div 1.6114) * 100) div 100	decimal 56.35
+xs:decimal(sum((xs:decimal('164092037.26'), 333.15, 8.10)))	decimal 164092378.51
+(abs(14047.5644 - xs:decimal('97511.83045528156102968982')) div round(xs:decimal('12.2') * 100) div 100)	decimal 0.68413332832198000844008049180327868852459
+(xs:decimal(xs:decimal('41152.46')) * (xs:decimal('34') + number('377089113.76712312946323500556')))	double 1.5518146069920623E13
+((0 - 444579713.8213622041349297635) - (xs:decimal('-484840957.97') * number('8.25644197244534746281')))	double 3.558481521522757E9
+round(number('4.94910335956921988940') * 100) div 100	double 4.95
+(number('8.95') div xs:decimal('41.81'))	double 0.21406362114326713
+((xs:decimal('158.89') div (0 - 18802.88)) + sum((xs:decimal('11.25'))))	decimal 11.241549698769550197
+round((xs:decimal('-4.5500') div xs:decimal('508922013.21079681691372406486')) * 100) div 100	decimal 0
+(xs:decimal(round((0 - 82) * 100) div 100) + round(round(65.3 * 100) div 100 * 100) div 100)	decimal -16.7
+sum((round(697926290.8 * 100) div 100))	decimal 697926290.8
+(round(sum((805.7342, (0 - 62580.16))) * 100) div 100 != (xs:decimal(number('86.5')) - (2.63 * 60406.26)))	boolean true
+round(round((number('547407506.68') * (0 - 87.9735))))	double -4.8157354289E10
+xs:decimal(xs:decimal('7.9792'))	decimal 7.9792
+round(abs(number('9797') - xs:decimal('72')))	double 9725
+sum((xs:decimal('53028.79'), xs:decimal(number('-144625501.5192'))))	decimal -144572472.7291999971866607666015625
+xs:decimal(((0 - 3.2) div 186866070.1))	decimal -0.000000017124564124
+(sum((number('-6725.5'), (0 - 458.3))) + abs(number('90519.29') - 2538.47))	double 80797.01999999999
+(sum((231887402, number('-2.1'), 918679205.12, number('22126.89659955686006555417'))) div ((0 - 97) div 61.7))	double -7.318693274149916E8
+(xs:decimal('719067661.47') div 0)	FOAR0001
+round(round(xs:decimal(xs:decimal('162.6'))))	decimal 163
+xs:decimal(xs:decimal('67647016.922'))	decimal 67647016.922
+((0 - 737574699.38) - round(685826680.3580 * 100) div 100)	decimal -1423401379.74
+round((number('11455.14') - (0 - 11263.31667880359226281177)) * 100) div 100	double 22718.46
+round(xs:decimal('629.83') * 100) div 100	decimal 629.83
+round(sum((xs:decimal('-3.52902381002057836687'), xs:decimal((0 - 484797658.13)))) * 100) div 100	decimal -484797661.66
+abs(xs:decimal('0.53') - number('964.82'))	double 964.2900000000001
+round(358.0 * 100) div 100	decimal 358
+round(xs:decimal('430122601.5402') * 100) div 100	decimal 430122601.54
+xs:decimal(xs:decimal('124.2541'))	decimal 124.2541
+round(number('-81863.47') * 100) div 100	double -81863.47
+round(xs:decimal(xs:decimal('-62521.81')) * 100) div 100	decimal -62521.81
+(xs:decimal(number('197347762.94')) div round(2.14))	decimal 98673881.4699999988079071044921875
+(xs:decimal('97.1') div round(88.1824 * 100) div 100)	decimal 0.000110115672488092538
+xs:decimal(number('68700.6'))	decimal 68700.60000000000582076609134674072265625
+xs:decimal(xs:decimal('1'))	decimal 1
+round(xs:decimal(round(xs:decimal('34.5') * 100) div 100))	decimal 35
+round(number('9.92998425049912632325') * 100) div 100	double 9.93
+round(round(number('26499.31') * 100) div 100)	double 26499
+round((number('-25.92') div 995477993.64) * 100) div 100	double -0
+round(round((0 - 99308093.85) * 100) div 100 * 100) div 100	decimal -99308093.85
+(xs:decimal('32') div sum((xs:decimal('29602.3'), xs:decimal('352934351.9'))))	decimal 0.000000090660815699
+xs:decimal((xs:decimal('71976') - xs:decimal('383.6272')))	decimal 71592.3728
+round(((xs:decimal('-645826634.24') - (0 - 2.6)) div round(xs:decimal('69.83'))))	decimal -9226095
+(xs:decimal((0 - 2146.43)) * abs(2.1907 - xs:decimal('58956.81')))	decimal -126541963.504099
+round(3.13 * 100) div 100	decimal 3.13
+round(xs:decimal('-76924227.3') * 100) div 100	decimal -76924227.3
+(462765234.84 div number('812788878.49'))	double 0.5693547821418591
+xs:decimal(xs:decimal('96.6'))	decimal 96.6
+(round(73220.4311) * round(xs:decimal('62986.69')))	decimal 4611908140
+(89.7121 * xs:decimal('61.8197'))	decimal 5545.97510837
+round((xs:decimal('-116.47') div xs:decimal('766493808.3308')))	decimal 0
+xs:decimal(xs:decimal(sum((xs:decimal('1.38546091252733740537'), number('-3')))))	decimal -1.6145390874726626151414166088216006755828857421875
+round(xs:decimal(abs(xs:decimal('31') - number('757'))))	decimal 726
+(abs(953.6184 - xs:decimal('-5')) <= sum(((260.61 + xs:decimal('5.2')))))	boolean false
+(xs:decimal('191.94') div xs:decimal('43.0'))	decimal 4.46372093023255813953
+(xs:decimal(round(1.59 * 100) div 100) * round((xs:decimal('-62') div number('-16173156.78'))))	double 0
+round(number('-79.4') * 100) div 100	double -79.4
+abs((xs:decimal('-514.59') + (0 - 27258.71201680963179305454)) - xs:decimal((0 - 29.61863100528269554776)))	decimal 27743.68338580434909750678
+(70422.24 div abs(xs:decimal('41973.36321300625311596744') - xs:decimal('-103621616')))	decimal 0.000679334377987404
+round(round(number('32.1')) * 100) div 100	double 32
+round(((0 - 888660124.54) * xs:decimal('56505.6291')))	decimal -50214299393217
+round((xs:decimal('-11380') div number('59546.15')) * 100) div 100	double -0.19
+round(537756457 * 100) div 100	decimal 537756457
+(xs:decimal(abs(number('613463536.60') - number('-8.96'))) * round(674.85 * 100) div 100)	decimal 413995873721.1660418331623077392578125
+(number('358451237.49') div 861505736.97578534975970736720)	double 0.41607527623472473
+(xs:decimal('10') div xs:decimal('-879.13'))	decimal -0.011374881985599399
+((xs:decimal('-3.2514') div number('71.84658732315596530493')) div abs(682 - xs:decimal('473800757')))	double -9.55144616209441E-11
+round(round(xs:decimal('8') * 100) div 100)	decimal 8
+round(xs:decimal('703481007.8') * 100) div 100	decimal 703481007.8
+round(sum((number('45516.24'), (0 - 42716.3))) * 100) div 100	double 2799.94
+round(xs:decimal(round(number('6.93'))))	decimal 7
+xs:decimal(number('298.4'))	decimal 298.3999999999999772626324556767940521240234375
+(xs:decimal(xs:decimal('120889998.9538')) div abs(xs:decimal('-114731270') - xs:decimal('-336790905')))	decimal 0.5444033038863636788379
+round((571713257.5763 * number('-21889.2232')))	double -1.2514359101487E13
+round((0 - 93) * 100) div 100	decimal -93
+abs(number('24.74') - number('91300.100'))	double 91275.36
+round(xs:decimal('-23279.89456377672688027506') * 100) div 100	decimal -23279.89
+round(xs:decimal('64.4827') * 100) div 100	decimal 64.48
+(xs:decimal(xs:decimal(794.3)) div sum((17.1235, round(xs:decimal('-387219814.99')))))	decimal -0.000002051289743851
+round(xs:decimal(50) * 100) div 100	decimal 50
+round(xs:decimal(xs:decimal('13151')))	decimal 13151
+abs(xs:decimal(number('-87')) - round(xs:decimal('-5.44') * 100) div 100)	decimal 81.56
+round(((995342900.3 div xs:decimal('76975')) * xs:decimal(number('74.74'))) * 100) div 100	decimal 966442.72
+(7.51 div xs:decimal('9.78'))	decimal 0.767893660531697342
+abs(number('-8') - number('382'))	double 390
+round(xs:decimal(round(xs:decimal('462.75'))))	decimal 463
+round(abs(xs:decimal('-30.6') - xs:decimal('-68.25')) * 100) div 100	decimal 37.65
+((number('3.4') div 31) * sum((number('175.45'), (0 - 10))))	double 18.146129032258063
+((abs((0 - 0.1) - (0 - 8.59)) div 744.56) div round(xs:decimal('-876870758.1028') * 100) div 100)	decimal -0.000000000000001300386349308595560520608
+round(xs:decimal((0 - 2)) * 100) div 100	decimal -2
+((0 - 904.95) * xs:decimal(number('-27792.4283113575908658798')))	decimal 25150758.0003630521163358935154974460601806640625
+(xs:decimal((0 - 8)) != xs:decimal(round(407251923.3 * 100) div 100))	boolean true
+round(round(number('-622032651')) * 100) div 100	double -6.22032651E8
+round(xs:decimal('87368') * 100) div 100	decimal 87368
+round((299060831.82 - (0 - 5.85200481577728541238)) * 100) div 100	decimal 299060837.67
+sum((number('92454375'), number('33066'), number('-334.39'), (0 - 2009.76)))	double 9.248509685E7
+sum((number('-10.2'), 708969934.1, number('-86267')))	double 7.088836569E8
+round(sum((round(xs:decimal('-92.26')), sum((xs:decimal('89.41120602607483801313'), xs:decimal('9.27'))))))	decimal 7
+xs:decimal((xs:decimal('185591434.69') - 44775.17))	decimal 185546659.52
+round(xs:decimal(xs:decimal('7')) * 100) div 100	decimal 7
+round(abs((xs:decimal('-58.81493697522135729968') div 772.6) - round((0 - 38111851.3))))	decimal 38111851
+(round(xs:decimal('86.23478361018376436154') * 100) div 100 div round(0.81))	decimal 86.23
+round(number('922.23') * 100) div 100	double 922.23
+sum((515.62, number('1'), number('85315.71')))	double 85832.33
+abs(round(round((0 - 40) * 100) div 100) - xs:decimal(xs:decimal(xs:decimal('12108.2753509884878531204'))))	decimal 12148.2753509884878531204
+(xs:decimal('253787425.3553') div number('3.2'))	double 7.930857042353125E7
+(((0 - 415.20) + number('-17606.32')) div xs:decimal(xs:decimal('-33.67')))	double 535.2396792396793
+abs(abs(xs:decimal(82719.83) - ((0 - 52572) - (0 - 48.74))) - abs(round(xs:decimal('-319676949')) - 622.17))	decimal 319542328.08
+abs(xs:decimal('5.83') - number('345.8926'))	double 340.06260000000003
+((0 - 85816.92) * xs:decimal('963.6691'))	decimal -82699114.061172
+round(number('28') * 100) div 100	double 28
+(xs:decimal('-18633.52') div number('79169.72069281360251661468'))	double -0.23536169935852008
+round(xs:decimal('-162093097') * 100) div 100	decimal -162093097
+round(sum(((0 - 5.46), 640705052.2)) * 100) div 100	decimal 640705046.74
+round(number('94640.62319688460054587511') * 100) div 100	double 94640.62
+round(round(473868755.68) * 100) div 100	decimal 473868756
+round(xs:decimal('288036869.53') * 100) div 100	decimal 288036869.53
+sum((number('-178367954.19'), xs:decimal('655.42'), 755.57, xs:decimal('-977.90')))	double -1.7836752110000002E8
+abs(number('82025.23') - (xs:decimal('68912.2') div xs:decimal('-41802')))	double 82026.87853834745
+round(xs:decimal('-9') * 100) div 100	decimal -9
+(round(round(number('492908319.8982') * 100) div 100) + round(xs:decimal(390.60426203147323179676)))	double 4.92908711E8
+round(xs:decimal(xs:decimal('990817926.65')) * 100) div 100	decimal 990817926.65
+xs:decimal(xs:decimal(47981.7527))	decimal 47981.7527
+xs:decimal(xs:decimal('6.30'))	decimal 6.3
+round(number('-74.9995') * 100) div 100	double -75
+round(number('512870154') * 100) div 100	double 5.12870154E8
+xs:decimal(round(xs:decimal('-40.80378841623810176311')))	decimal -41
+round((0 - 63962.42808802152472283976) * 100) div 100	decimal -63962.43
+round(xs:decimal(xs:decimal(xs:decimal('600.1'))))	decimal 600
+xs:decimal((round(58215.4014) + (xs:decimal('93.2811') div xs:decimal('-499638567.76520699013459873431'))))	decimal 58214.999999813302843259
+(xs:decimal('82156') div xs:decimal('72649'))	decimal 1.130862090324711971
+(number('813') div xs:decimal('0.97'))	double 838.1443298969073
+(sum((xs:decimal('625477225.5709'))) div (xs:decimal('64164.80') div xs:decimal('31.71')))	decimal 309108.464810195605690347
+(round((0 - 96525.10) * 100) div 100 div round(number('-136782027')))	double 0.0007056855503391539
+(round(number('-0.67')) div round(xs:decimal('-950065413.7359') * 100) div 100)	double 1.0525591033394521E-13
+round(xs:decimal(sum((number('-2.58'), 4.6, number('11.34'), number('2.62'), 393244552.73))))	decimal 393244569
+xs:decimal((number('-833') div (0 - 1.1929)))	decimal 698.2982647330035206323373131453990936279296875
+xs:decimal(abs(abs(xs:decimal('38.51982420032515956151') - (0 - 63.55)) - xs:decimal('-33518.39')))	decimal 33620.45982420032515956151
+round(96 * 100) div 100	integer 96
+round(abs((0 - 55) - xs:decimal('-654.4191')) * 100) div 100	decimal 599.42
+((0 - 1.45) div xs:decimal('332348764.80977543208954739830'))	decimal -0.000000004362886683
+sum((round(xs:decimal('2.3')), round(number('957.68'))))	double 960
+xs:decimal((round(48.6 * 100) div 100 + (xs:decimal('-765397694.96122860052988201696') div 516.95)))	decimal -1480554.349920163653215750105348679756262695
+round(566247125.47 * 100) div 100	decimal 566247125.47
+xs:decimal(number('-932.44'))	decimal -932.44000000000005456968210637569427490234375
+round(number('34.23') * 100) div 100	double 34.23
+round(sum((xs:decimal('1.68'), xs:decimal('10.35'), number('3.1'), 0.78, xs:decimal('2.72'))) * 100) div 100	double 18.63
+xs:decimal(xs:decimal('9.68'))	decimal 9.68
+(xs:decimal('483') * number('5.84937026167799899520'))	double 2825.2458363904734
+(xs:decimal('356.0') div (0 - 9))	decimal -39.555555555555555556
+abs(xs:decimal('7') - xs:decimal('473019325.4'))	decimal 473019318.4
+(((0 - 72.10711034329634123562) * number('-544.41')) * abs(xs:decimal('229.72') - number('97.5')))	double 5.190406099370441E6
+(xs:decimal(xs:decimal(xs:decimal('25.78'))) = xs:decimal(abs(37.4 - number('-7.53256311334358085835'))))	boolean false
+abs(abs(63929.2733 - number('41.5710')) - xs:decimal(round(1.3 * 100) div 100))	double 63886.402299999994
+round(round(xs:decimal('693.18') * 100) div 100 * 100) div 100	decimal 693.18
+xs:decimal(round((number('-350') - xs:decimal('-6'))))	decimal -344
+(round((15.10 + xs:decimal('-3'))) - xs:decimal(abs(xs:decimal('3.71') - xs:decimal('524273710.4'))))	decimal -524273694.69
+xs:decimal(xs:decimal('51'))	decimal 51
+sum((xs:decimal('-3'), number('69.5262'), (0 - 51)))	double 15.526200000000003
+((0 - 77.1349) div number('-647822833.60'))	double 1.1906789325617867E-7
+round(sum((number('-9.50'), xs:decimal('795.29'))) * 100) div 100	double 785.79
+round(abs(481.2 - xs:decimal('53.58')) * 100) div 100	decimal 427.62
+(number('1.0') div number('-95.0'))	double -0.010526315789473684
+((111.9858 + number('9.19')) * (number('933.28741589496678186952') + xs:decimal('85.9862')))	double 123511.2958249653
+sum((xs:decimal('9.10'), xs:decimal('-58718.22')))	decimal -58709.12
+round((number('-47974073.3286998211536728498') div xs:decimal(number('-851.68'))) * 100) div 100	double 56328.75
+xs:decimal(xs:decimal('682.69849943189548886246'))	decimal 682.69849943189548886246
+round((xs:decimal('-0.95475799063244068389') * xs:decimal('-93483.50')))	decimal 89254
+abs(number('3.0') - xs:decimal(number('4.66')))	double 1.6600000000000001
+round(round(xs:decimal('310458766.30083119559098150222') * 100) div 100 * 100) div 100	decimal 310458766.3
+round((xs:decimal('69.57') * 904628540.35) * 100) div 100	decimal 62935007552.15
+xs:decimal(abs(xs:decimal('652272353.68') - xs:decimal('5')))	decimal 652272348.68
+(round((0 - 53233428) * 100) div 100 div round(abs(number('26687') - number('-82.64'))))	double -1988.5479267837131
+(xs:decimal('-10.41') div number('312.50'))	double -0.033312
+((round(xs:decimal('38190')) * sum((54875.2, 52736.67))) + sum((number('-311201869.38'))))	double 3.79849544592E9
+(round(number('15.78')) * round(xs:decimal(xs:decimal('-50577.6')) * 100) div 100)	double -809241.6
+((0 - 0.0) div xs:decimal('-131773103.91'))	decimal 0
+round((xs:decimal('774690009.8') div number('66.51')))	double 1.1647722E7
+round(sum((xs:decimal('-0.55'))) * 100) div 100	decimal -0.55
+(round((0 - 612.7)) div round(77.6 * 100) div 100)	decimal -0.000789948453608247423
+(xs:decimal('85.0') - number('664752190.17'))	double -6.6475210517E8
+(abs(xs:decimal('256323925.5480') - xs:decimal('56')) div round(xs:decimal('-8.15')))	decimal -32040483.6935
+abs((number('410856025') div xs:decimal('-811.71')) - round((0 - 563665477.8792)))	double 5.631593169018246E8
+xs:decimal(number('-8.52100587105832970040'))	decimal -8.5210058710583300722873900667764246463775634765625
+(sum(((0 - 65.48))) - round(number('9464.83362525393007147128') * 100) div 100)	double -9530.31
+xs:decimal(xs:decimal('-410.20925385613895222888'))	decimal -410.20925385613895222888
+abs(xs:decimal(abs(number('-92.59') - number('403'))) - xs:decimal(xs:decimal(xs:decimal('85.2'))))	decimal 410.3900000000000318323145620524883270263671875
+(round(abs((0 - 1.100) - (0 - 85234.14))) + ((xs:decimal('289.2600') * number('-307.36')) div xs:decimal(0)))	double -INF
+(129180323.52132352530837638376 div number('1.949'))	double 6.628030965691305E7
+(xs:decimal('3.62') + xs:decimal('-21.38'))	decimal -17.76
+abs((number('-68.14') div xs:decimal('563')) - 617.2437)	double 617.3647301953819
+round(xs:decimal('9.95') * 100) div 100	decimal 9.95
+abs((xs:decimal('396566280') div 56023.5) - xs:decimal(number('549.4407')))	decimal 6529.1295428445206104188565545380115509033203125
+round(abs(round((0 - 477.10)) - (number('70753.53') + xs:decimal('65.2131'))) * 100) div 100	double 71295.74
+(xs:decimal('6') + number('195132245.5798'))	double 1.951322515798E8
+round((0 - 1.1) * 100) div 100	decimal -1.1
+(sum((619990212, xs:decimal('558088511.56673697759714971253'))) * xs:decimal(xs:decimal('7.8')))	decimal 9189014043.820548425257767757734
+(xs:decimal('8.6') + abs(184437150.37 - xs:decimal('70262.2011')))	decimal 184366896.7689
+(xs:decimal('914') * 83645.5962)	decimal 76452074.9268
+round(xs:decimal('-4') * 100) div 100	decimal -4
+xs:decimal(number('-250.95299781867030458124'))	decimal -250.952997818670297647258848883211612701416015625
+xs:decimal(sum((xs:decimal(number('47')), xs:decimal(xs:decimal('-0.3')))))	decimal 46.7
+round(round(13720 * 100) div 100)	integer 13720
+round(xs:decimal('994126958.10756367347078787525') * 100) div 100	decimal 994126958.11
+round(xs:decimal(round((0 - 64310.0) * 100) div 100) * 100) div 100	decimal -64310
+round(round(xs:decimal('93660.2419') * 100) div 100)	decimal 93660
+round(number('89') * 100) div 100	double 89
+(number('-35512.69') div 52.7511)	double -673.2123121603152
+sum((xs:decimal(xs:decimal('86760.20')), (number('57679.95') div number('-809.86'))))	double 86688.9778751883
+(round(number('18') * 100) div 100 div (12 div 456524309.1))	double 6.847864636563894E8
+xs:decimal((((0 - 55408.9546) - (0 - 0.38)) * abs(xs:decimal('-418740342.35') - 49.48)))	decimal -23201808238745.785518
+(22 < abs(round((0 - 75.64) * 100) div 100 - round(xs:decimal('-3.9009'))))	boolean true
+(2 div xs:decimal('36953.42'))	decimal 0.000054122189502352
+xs:decimal(xs:decimal(824.87))	decimal 824.87
+((0 - 480874527.69252650099840999290) * number('324900031.87699664561406007086'))	double -1.5623614937613757E17
+round(((831.0 div 79.68250704913089654992) + xs:decimal(number('99.1'))) * 100) div 100	decimal 109.53
+xs:decimal((round(673.10) - sum((xs:decimal('381.796'), (0 - 123.6)))))	decimal 414.804
+abs(abs(xs:decimal('-27.7') - 315738219.85) - round(number('-40026') * 100) div 100)	double 3.1577827355E8
+(sum((52, number('3.7'), 0.34, 2.6, (0 - 7.63))) div (386040456.78 + number('-4.9715')))	double 1.3213641151084377E-7
+(xs:decimal('703') * number('89.79'))	double 63122.37
+sum((xs:decimal(abs(xs:decimal('-20966.97') - 70.882939240666190303))))	decimal 21037.852939240666190303
+(round(61.9271) div xs:decimal('495.96'))	decimal 0.125010081458182111
+round(round(xs:decimal(xs:decimal('63.4966'))) * 100) div 100	decimal 63
+round(43 * 100) div 100	integer 43
+round((sum((xs:decimal('-34.14826561018301913869'), number('957'))) * round(564960631.17 * 100) div 100))	double 5.21374898337E11
+(33472.92 div xs:decimal('9.45'))	decimal 3542.107936507936507937
+xs:decimal((sum((xs:decimal('-108.1'), (0 - 200.88))) - round((0 - 380.56))))	decimal 72.02
+round((sum((214.23)) div xs:decimal(544.5882918476149414887)) * 100) div 100	decimal 0.39
+abs((259 * xs:decimal('1')) - abs(53021 - 96))	decimal 52666
+xs:decimal(abs(round(xs:decimal('372070800.17')) - (number('437') div 173780371)))	decimal 372070799.99999749660491943359375
+abs(xs:decimal('147642237.6495') - xs:decimal('9.15'))	decimal 147642228.4995
+(xs:decimal(number('6.53')) div abs(644.5 - xs:decimal('64671.7')))	decimal 0.0001019879051403153698535928092441191408478505018545828960191918435
+(xs:decimal('538.81') - xs:decimal('-122502690.85817844960922267443'))	decimal 122503229.66817844960922267443
+xs:decimal(round(xs:decimal('555117885')))	decimal 555117885
+(number('-3.5950') div xs:decimal('210'))	double -0.01711904761904762
+(abs(xs:decimal('11.49') - xs:decimal('-12163.4880')) != sum((round(xs:decimal('86.82')))))	boolean true
+round(xs:decimal('-93883.8') * 100) div 100	decimal -93883.8
+(xs:decimal(96.60088176552931624428) = round(round((0 - 303)) * 100) div 100)	boolean false
+xs:decimal((round(427988843 * 100) div 100 div (270400521.10 div number('-935027960.75'))))	decimal -1479958446.3302347660064697265625
+round((round(9) - (xs:decimal('631.99103227318130615326') div xs:decimal('97483.96'))))	decimal 9
+xs:decimal(round(round(338855625.59 * 100) div 100 * 100) div 100)	decimal 338855625.59
+xs:decimal((xs:decimal(20328) - abs(28.5 - xs:decimal('-3.60'))))	decimal 20295.9
+xs:decimal(xs:decimal('57'))	decimal 57
+(round(number('28.10')) + round((xs:decimal('10') div 90110)))	double 28
+round(number('-828021306.8') * 100) div 100	double -8.280213068E8
+round(round((xs:decimal('952.55') div number('9.22')) * 100) div 100)	double 103
+round(sum((91316, (0 - 522300553.76), 232.2, number('-537.31872103714819388941'))) * 100) div 100	double -5.2220954288E8
+round(round(xs:decimal('98725.784')) * 100) div 100	decimal 98726
+(xs:decimal('-3.6236') div number('85.36'))	double -0.04245079662605436
+round((8.45679891809551753124 + xs:decimal('10.825')) * 100) div 100	decimal 19.28
+(abs((0 - 70482.6234) - 72527.48714092837833250818) - xs:decimal(number('890.2')))	decimal 142119.910540928378287033444911353588104248046875
+(round((0 - 32.64)) * abs(xs:decimal('4.29') - number('31848.94451907576638245803')))	double -1.0508735991295003E6
+abs(abs(xs:decimal('34') - 216774017) - (73979.58121823068560944715 * xs:decimal('-1183.5')))	decimal 304328817.371776016418780702025
+(sum((xs:decimal('-28'), xs:decimal('487044224.3'), 960433669)) - round(number('-953.4') * 100) div 100)	double 1.4474788187E9
+round(sum((number('-11929.6758'), (0 - 42))) * 100) div 100	double -11971.68
+abs(round(xs:decimal('321.5679') * 100) div 100 - xs:decimal('-16.45'))	decimal 338.02
+(121171966.26577356202205995285 div xs:decimal('6707'))	decimal 18066.49265927740599702697970031310571045177
+(sum((4.64, xs:decimal('8'))) div 0.27)	decimal 46.814814814814814815
+(xs:decimal(round(xs:decimal('579502617'))) - round(568.52 * 100) div 100)	decimal 579502048.48
+round(631.6 * 100) div 100	decimal 631.6
+round(1.9832 * 100) div 100	decimal 1.98
+(round(896.22 * 100) div 100 * round((0 - 73.4)))	decimal -65424.06
+(round(30694.6494 * 100) div 100 div (439.31 - 581.65))	decimal -215.643178305465786146
+abs(((0 - 552639186.71) + (0 - 4.1656)) - xs:decimal(xs:decimal((0 - 13362.12129463411985689293))))	decimal 552625828.75430536588014310707
+sum(((xs:decimal('-80.7') div 67.0)))	decimal -1.2044776119402985075
+(xs:decimal(xs:decimal('-35.90')) div round(48003.69))	decimal -0.0007478543454712107
+round(xs:decimal('26451') * 100) div 100	decimal 26451
+round((0 - 3.0) * 100) div 100	decimal -3
+abs(xs:decimal('30475.61503238040007733047') - xs:decimal('-73.48'))	decimal 30549.09503238040007733047
+round(xs:decimal(round(number('-482.13') * 100) div 100))	decimal -482
+xs:decimal(abs(round(xs:decimal('103057262.75')) - xs:decimal('87')))	decimal 103057176
+(xs:decimal('493') div number('95.9576'))	double 5.137685811233295
+((number('-9.4') div 26.68) div ((0 - 84061) - (0 - 68758.38198162092269758147)))	double 0.000023023762186169975
+(abs(xs:decimal('-91226.10') - 590092855) * xs:decimal(xs:decimal('-225')))	decimal -132791418247.5
+((xs:decimal('171669110.62') - number('12059.9')) * xs:decimal('-6.9037'))	double -1.185068781055664E9
+round(round(265.4) * 100) div 100	decimal 265
+xs:decimal(xs:decimal((2.27225987087337460277 div xs:decimal('8.5304563867956499668'))))	decimal 0.2663702582655039104
+((0 - 50.83) div xs:decimal('5.1'))	decimal -9.9666666666666666667
+sum((round(342841516 * 100) div 100, sum((number('936867157.4'))), (xs:decimal('26489.6012') + 360.36)))	double 1.2797355233612E9
+xs:decimal(sum((sum((25)), abs(number('-8.6989') - number('43.1')), round(140.60), xs:decimal('-1.2801'))))	decimal 216.51879999999999881765688769519329071044921875
+(round(86 * 100) div 100 div xs:decimal('297533212'))	decimal 0.000000289043362326
+round(round((0 - 488.31)) * 100) div 100	decimal -488
+xs:decimal(round((xs:decimal('-80.16') div number('-444.2489'))))	decimal 0
+round(round((0 - 530.22)) * 100) div 100	decimal -530
+(xs:decimal(44.14) * round((0 - 270.90)))	decimal -11961.94
+xs:decimal(xs:decimal(number('71624.34632353164860988868')))	decimal 71624.3463235316448844969272613525390625
+round(number('10.9535') * 100) div 100	double 10.95
+(xs:decimal('-971.6') * 2.69)	decimal -2613.604
+xs:decimal(xs:decimal(xs:decimal('-80.59899548323766680443')))	decimal -80.59899548323766680443
+xs:decimal(xs:decimal('9.48270213528707056821'))	decimal 9.48270213528707056821
+round(xs:decimal('-50.7') * 100) div 100	decimal -50.7
+round(round(xs:decimal(992.5990)) * 100) div 100	decimal 993
+round((number('97.4') div xs:decimal('426839264.51')))	double 0
+sum((round(round(xs:decimal('915111473.3')) * 100) div 100))	decimal 915111473
+(number('7.43') div number('-40.44'))	double -0.183728981206726
+((number('342363403.9') div xs:decimal('-98.797')) div xs:decimal((number('-10.85') + xs:decimal('-842.96'))))	double 4058.65691545857
+((((0 - 30919.50) + xs:decimal('6869.50')) div round(0.5209)) + round(number('131698523')))	double 1.31674473E8
+((round(xs:decimal('5')) div abs(485577305 - number('-4'))) div round(xs:decimal('57093.23') * 100) div 100)	double 1.803545099687486E-17
+abs((number('8.11953454016863246161') - 390982097.4065) - (472.38 div number('98.1926')))	double 3.909820940977149E8
+round((number('-893338439.99') div 75152) * 100) div 100	double -11887.09
+round(round((0 - 7)) * 100) div 100	decimal -7
+round(64.16314226334214559762 * 100) div 100	decimal 64.16
+(abs((0 - 65.85) - 373502112.57) != (61184.0 + round((0 - 4) * 100) div 100))	boolean true
+((0 - 453501108.40) div xs:decimal('691.48'))	decimal -655841.251229247411349569
+(xs:decimal(xs:decimal('-9.3774')) div xs:decimal('26.84'))	decimal -0.34938152011922503726
+((xs:decimal('74178903.1739') * 100.90) + round((xs:decimal('123') div number('31.7131')) * 100) div 100)	double 7.48465133412651E9
+(number('-644') - xs:decimal('80.2302'))	double -724.2302
+xs:decimal((round((0 - 498) * 100) div 100 div ((0 - 47135.3875) div 6405)))	decimal 67.670813144370564472
+abs(round(round((0 - 49) * 100) div 100) - xs:decimal(abs(number('155906237.2') - 7.82938065270024478545)))	decimal 155906278.3706193268299102783203125
+(number('0.7') div (0 - 82169.76))	double -0.00000851894906349976
+(round(round((0 - 5.4) * 100) div 100) + (number('22478.27') * round(number('17.6126'))))	double 404603.86
+round(number('20465.0') * 100) div 100	double 20465
+round(((0 - 614) div xs:decimal('-2.89')) * 100) div 100	decimal 212.46
+round(round(round((0 - 12832.0) * 100) div 100 * 100) div 100)	decimal -12832
+(round(xs:decimal('26.98') * 100) div 100 div round((0 - 90443.7719)))	decimal -0.00029830613418247756
+round(round(number('-56') * 100) div 100)	double -56
+(7.7 * number('34414.5504520593618485267'))	double 264992.0384808571
+(round(xs:decimal('9291.3888')) div abs(xs:decimal('7.92001599712292151854') - (0 - 31.4466)))	decimal 236.01215813619909574
+((0 - 581) div xs:decimal('795.86'))	decimal -0.730027894353278215
+xs:decimal(xs:decimal(xs:decimal(xs:decimal('-7'))))	decimal -7
+round(xs:decimal(number('-224.81')))	decimal -225
+sum(((xs:decimal('182309458.29') div (0 - 129.71))))	decimal -1405515.829851206537660936
+round((xs:decimal('48.15852468628481940056') + number('708942528')) * 100) div 100	double 7.0894257616E8
+xs:decimal(round(xs:decimal('53440.5600')))	decimal 53441
+sum((round(xs:decimal('-62.4762') * 100) div 100, abs(xs:decimal('61091.12') - 9689819.46)))	decimal 9628665.86
+xs:decimal(round(331.1 * 100) div 100)	decimal 331.1
+(xs:decimal('488.8685') div xs:decimal('80654.4993'))	decimal 0.006061267557828606
+xs:decimal(number('1'))	decimal 1
+xs:decimal(round((xs:decimal('59336.71') div xs:decimal('97.48'))))	decimal 609
+round((round(xs:decimal('-369')) div round((0 - 50689.68707696990850378087))) * 100) div 100	decimal 0.01
+xs:decimal(xs:decimal('-68435'))	decimal -68435
+xs:decimal((3 * xs:decimal('-36')))	decimal -108
+xs:decimal(xs:decimal('548359671.8'))	decimal 548359671.8
+(xs:decimal('-225753791') + number('11.70565415692613613730'))	double -2.2575377929434586E8
+round(sum((xs:decimal('21125'), number('94930'), number('-1.47'), xs:decimal('-169'))))	double 115885
+round(xs:decimal(xs:decimal((0 - 354065063.51731186270896977620))))	decimal -354065064
+sum((xs:decimal(number('-422186373')), round(4 * 100) div 100, (10.8 div xs:decimal('72.2600'))))	decimal -422186368.850539717686133407
+round(1.8980 * 100) div 100	decimal 1.9
+round((number('-11225.6116') div xs:decimal('53608.9')) * 100) div 100	double -0.21
+round(round(xs:decimal('243.69996391178571368924') * 100) div 100)	decimal 244
+xs:decimal((number('10.60219880369275894683') * 48360.92))	decimal 512732.0881694811396300792694091796875
+((number('-5.535') + (0 - 720.9)) + ((0 - 432706287.9356) div number('32')))	double -1.35227979329875E7
+(round(xs:decimal('69273.6')) div xs:decimal('15471.4'))	decimal 4.477552128443450496
+(number('-28.1') * xs:decimal('834087556.28'))	double -2.3437860331468E10
+xs:decimal(xs:decimal(((0 - 0) + (0 - 438))))	decimal -438
+round(round(round(18954)) * 100) div 100	integer 18954
+round(xs:decimal('396758219.5315') * 100) div 100	decimal 396758219.53
+(round(210) div xs:decimal(number('936.6341')))	decimal 0.224207083641306677
+(xs:decimal('337705849.33774492101918428496') - number('-4'))	double 3.377058533377449E8
+round((81332.8 div xs:decimal('43582.74')))	decimal 2
+round(xs:decimal(391.20) * 100) div 100	decimal 391.2
+(round(number('-10.15')) div sum((xs:decimal('-21.46'), 963.31, number('91.8'))))	double -0.009674454602621776
+sum((sum((number('608944322.1'), xs:decimal('7990.98'))), abs(number('49312') - 422762217.10)))	double 1.0316652181800001E9
+round((number('9.98461627838835499375') + xs:decimal('-5993.91')))	double -5984
+sum((number('82230.50'), 16.85, xs:decimal('-66691571.14'), xs:decimal('13739'), xs:decimal('86.1')))	double -6.659549869E7
+sum((xs:decimal(number('-802.17')), abs(905.51273383077986952263 - number('892.53'))))	double -789.18726616922
+round(xs:decimal(number('-565.0')))	decimal -565
+abs((70222.85106244727652777660 * (0 - 6.1)) - round(number('-41.15') * 100) div 100)	double 428318.2414809284
+(xs:decimal(43.4669) <= sum((((0 - 524260506) div number('9.79573752834885818619')))))	boolean false
+xs:decimal(round(number('8.67') * 100) div 100)	decimal 8.6699999999999999289457264239899814128875732421875
+((round(8.2) div abs(number('-967.93') - 195823795)) div round(737.19 * 100) div 100)	double 5.5416991147810014E-15
+round(xs:decimal('87269.2471') * 100) div 100	decimal 87269.25
+round(xs:decimal('-277935808.3762') * 100) div 100	decimal -277935808.38
+abs(xs:decimal('58.88') - number('-19.29791188812167837717'))	double 78.17791188812168
+(xs:decimal('307747516.29') - number('-3.24716048786892860841'))	double 3.077475195371605E8
+xs:decimal(round(abs(26221.329 - 862449557.55) * 100) div 100)	decimal 862423336.22
+(xs:decimal('6.37') div xs:decimal('57325'))	decimal 0.00011112080244221544
+round((round(925.6550 * 100) div 100 div abs(xs:decimal('316.8558') - number('135'))) * 100) div 100	double 5.09
+xs:decimal(xs:decimal(((0 - 374.434) div 3.5488777212055414418)))	decimal -105.507720866980468988
+(xs:decimal('-834.97') div xs:decimal('21864712'))	decimal -0.00003818801729471671
+round(xs:decimal('64346.5529') * 100) div 100	decimal 64346.55
+(number('-64.6111') div 109868271.7)	double -5.880778772639963E-7
+abs(abs(xs:decimal('36.6') - number('-56427')) - round(435.51394356656178479117))	double 56027.6
+((90.79 div xs:decimal('-2.75')) - xs:decimal('41884.3354916026450113055'))	decimal -41917.3500370571904658505
+round(round((xs:decimal('-230.91') - xs:decimal('-7831191.7924297301605560728'))))	decimal 7830961
+(round(5.67) div (xs:decimal('83.58') div 10))	decimal 0.717875089734386217
+(round(xs:decimal(xs:decimal('720.4'))) div xs:decimal(36994))	decimal 0.019462615559279883
+(number('52290.80') * xs:decimal('913024934'))	double 4.77428042188072E13
+((number('585611935') div xs:decimal('2.76')) div (xs:decimal('67355.13') div 9.7416))	double 30687.42524385622
+abs(round((xs:decimal('-7.3191') - 7162370.24) * 100) div 100 - number('988.0'))	double 7.16336556E6
+xs:decimal((round(xs:decimal('5')) + abs(582.42618214334232166725 - number('820249302.3'))))	decimal 820248724.87381780147552490234375
+xs:decimal(sum((xs:decimal('-801698211'), 28541.22698457369847929349)))	decimal -801669669.77301542630152070651
+sum((sum((number('-422967597.7424'), xs:decimal('6.7'), number('566509830'), 904324632.100))))	double 1.0478668710576E9
+sum((xs:decimal(round(number('6.29') * 100) div 100)))	decimal 6.29000000000000003552713678800500929355621337890625
+(xs:decimal(number('6.18')) div abs(number('84384878.7') - 161.6263379767360569040))	double 7.323601019607954E-8
+round((number('9.20470941168184363747') div (0 - 64946)))	double -0
+round(((xs:decimal('953010881.28') + 359.24) + (xs:decimal('19.33') div xs:decimal('54.1'))) * 100) div 100	decimal 953011240.88
+round(xs:decimal(211.27) * 100) div 100	decimal 211.27
+(xs:decimal('640.7592') * (0 - 72.8488))	decimal -46678.53880896
+(xs:decimal('209489120') - xs:decimal('-56614'))	decimal 209545734
+xs:decimal(abs(abs(number('32.5778') - 64) - 234.41))	decimal 202.9877999999999929059413261711597442626953125
+sum((xs:decimal('-277610628'), 47.84, number('87.32')))	double -2.7761049284000003E8
+(xs:decimal('-0.48') - xs:decimal('-261196776'))	decimal 261196775.52
+xs:decimal((abs(xs:decimal('-3.88') - 1.92) * round(number('-28595'))))	decimal -165851
+abs(sum((2.98, number('-6.3'))) - number('-43.10'))	double 39.78
+abs(xs:decimal('66269') - xs:decimal('-63'))	decimal 66332
+(number('2') div 49.19)	double 0.040658670461475914
+(13067.1 div xs:decimal('578493882'))	decimal 0.0000225881386244289
+(sum((xs:decimal('74.9676'))) - (number('-482.77') div number('11131.27348425145138599948')))	double 75.01097059912175
+(round((0 - 11.95) * 100) div 100 = (sum((372)) - abs(number('-18221') - xs:decimal('601'))))	boolean false
+round(round(699235008.77 * 100) div 100)	decimal 699235009
+(xs:decimal(xs:decimal('-25')) + round(number('50671.33')))	double 50646
+round((0 - 23556921.78) * 100) div 100	decimal -23556921.78
+(abs(number('9') - xs:decimal('260948277.8')) + xs:decimal(22270.91017793160771187270))	double 2.6097053971017796E8
+round(round((xs:decimal('67012') div 90.3) * 100) div 100)	decimal 742
+(sum((number('90'), (0 - 551391978.32))) - abs(xs:decimal('376590164.2135') - xs:decimal('-28563.55')))	double -9.280106160835E8
+round(xs:decimal(31378) * 100) div 100	decimal 31378
+abs(xs:decimal((9 - xs:decimal('7.7'))) - (3 div (7 - 955021339.18010136577360611653)))	decimal 1.300000003141291088
+round(round(xs:decimal(xs:decimal('-58185')) * 100) div 100)	decimal -58185
+abs(number('5.92607379239494447695') - xs:decimal('2'))	double 3.926073792394945
+round((xs:decimal('-74.75859542602160572092') + xs:decimal('0.50')))	decimal -74
+round(round(xs:decimal('38.11') * 100) div 100)	decimal 38
+round(round(67513.9 * 100) div 100 * 100) div 100	decimal 67513.9
+abs((xs:decimal('57.90661741513955707263') div 95.11) - round(xs:decimal('164.100')))	decimal 163.391161629532756207836925665019451162
+round(round(number('2.28630265996773211169') * 100) div 100)	double 2
+round(round(70.40 * 100) div 100)	decimal 70
+(number('2091') - round(round(74.4) * 100) div 100)	double 2017
+sum((round(0.21 * 100) div 100, (0 - 43027.10), sum((44.5, number('-90463.38108882155535117162'), (0 - 1)))))	double -133446.77108882155
+(xs:decimal('-144399026.2') div 917.49076329953045065389)	decimal -157384.71925396210677254
+sum(((number('-93672.14085340498042155024') * (0 - 4.26)), round(351.39 * 100) div 100))	double 399394.71003550524
+round(xs:decimal(xs:decimal('-699651700.68')))	decimal -699651701
+round(2 * 100) div 100	integer 2
+round(number('501461793.85') * 100) div 100	double 5.0146179385E8
+round(xs:decimal(number('1.19431542275310879726')) * 100) div 100	decimal 1.19
+round((0 - 746) * 100) div 100	decimal -746
+sum((xs:decimal('2.4'), 53019.55, (0 - 453763822.9213), xs:decimal('-73.67')))	decimal -453710874.6413
+xs:decimal(abs(xs:decimal('-510.9628') - 37))	decimal 547.9628
+(abs((0 - 466054354.0) - 97) div xs:decimal(xs:decimal('-6.74')))	decimal -69147544.658753709198813056
+round(round(round(number('883.70') * 100) div 100) * 100) div 100	double 884
+abs(abs((0 - 8) - xs:decimal('313.7830987218468370178')) - abs(number('959332035.44') - (0 - 100.54)))	double 9.593318141969013E8
+(xs:decimal('-5') div xs:decimal('7.3'))	decimal -0.684931506849315068
+sum((round(xs:decimal('79821.40') * 100) div 100))	decimal 79821.4
+(188205311.16 div xs:decimal('7'))	decimal 26886473.02285714285714285714
+xs:decimal(abs(xs:decimal('74894.30') - xs:decimal('-57919.24600861838340415539')))	decimal 132813.54600861838340415539
+sum(((xs:decimal('-2055') * (0 - 88428.79))))	decimal 181721163.45
+xs:decimal((number('-60033.25') div 510310516.76))	decimal -0.000117640628653227922507419622721869245651760138571262359619140625
+xs:decimal(round(number('46') * 100) div 100)	decimal 46
+round(xs:decimal(round((0 - 189.2838) * 100) div 100) * 100) div 100	decimal -189.28
+((9571 div xs:decimal('952862153.12143057660997662856')) - round((0 - 41420)))	decimal 41420.000010044474920792
+round(xs:decimal(number('49267098.9')) * 100) div 100	decimal 49267098.9
+abs(abs(xs:decimal('-8.8') - xs:decimal('79833.9')) - round(number('973.77202985923863539407')))	double 78868.7
+(round(number('606259805.28')) div sum((number('6.20'), 63.5057)))	double 8.697420799159897E6
+xs:decimal(abs(xs:decimal(23.19) - round(number('213605778'))))	decimal 213605754.810000002384185791015625
+round(number('-156982088.64') * 100) div 100	double -1.5698208864E8
+sum((xs:decimal('-130.1'), (0 - 7), xs:decimal('3.5010'), number('-2.7'), 68.4))	double -67.89899999999997
+round((number('53.5') + (0 - 0.10)) * 100) div 100	double 53.4
+sum((number('397495319'), xs:decimal('675.83437711675726293522')))	double 3.974959948343771E8
+abs((abs(3.72 - number('-278.7007')) div xs:decimal((0 - 3.53383600309534132538))) - round(55))	double 134.919017111327
+abs(number('-11322.20') - abs(1.3290 - xs:decimal('92.28')))	double 11413.151
+xs:decimal(round(16.4 * 100) div 100)	decimal 16.4
+(round(xs:decimal('624493013.5')) < xs:decimal(round((0 - 50614.1))))	boolean false
+round(round(xs:decimal('-5.5')) * 100) div 100	decimal -5
+(xs:decimal('27677.5') div number('5161.8'))	double 5.361986128869774
+(xs:decimal('-66499.2862') * number('83911.71'))	double -5.580068818821403E9
+round(491 * 100) div 100	integer 491
+abs(xs:decimal(number('437.50649525916206338481')) - (49.36 * xs:decimal('27.10')))	decimal 900.1495047408379205080564133822917938232421875
+(xs:decimal('50.59') div xs:decimal('-728451681.31'))	decimal -0.000000069448669415
+((xs:decimal('323.65') + xs:decimal(xs:decimal('625124984.66'))) div xs:decimal(round(xs:decimal('94522.6'))))	decimal 6613.47299927001893718989
+abs(xs:decimal('-43.7782') - xs:decimal('50840.68'))	decimal 50884.4582
+xs:decimal(sum((xs:decimal(xs:decimal('438528687')), (number('387479531') div xs:decimal('-154.16')))))	decimal 436015197.5669434070587158203125
+(round(number('-8.8273') * 100) div 100 div round(976471172.4 * 100) div 100)	double -9.042765674584496E-13
+((xs:decimal('-29238.81843666475759998355') + 89.13) div xs:decimal(xs:decimal('-342135263.3883')))	decimal 0.0000851993102025904457802634623591
+(round(8.47213556901856903133) != sum((abs((0 - 50306.16) - xs:decimal('-77311')), xs:decimal('3.2'))))	boolean true
+round((xs:decimal('-204.25') + number('-142252931')) * 100) div 100	double -1.4225313525E8
+abs(round((0 - 6.25720543271451792327) * 100) div 100 - round((5.1 * number('823'))))	double 4203.26
+round(round(xs:decimal('-255') * 100) div 100 * 100) div 100	decimal -255
+(round(abs(0 - xs:decimal('-82.6'))) - round(round(xs:decimal('-69.5270') * 100) div 100))	decimal 153
+abs((number('92.13') * number('68627786.3635658528791280687')) - sum(((5014419 + number('-63')))))	double 6.317663601675322E9
+(abs(xs:decimal('354755261.9') - number('10.32')) - (490.7 div number('-874856892')))	double 3.547552515800005E8
+abs(xs:decimal(sum((xs:decimal('671012440.45')))) - xs:decimal(round(xs:decimal('15.8446') * 100) div 100))	decimal 671012424.61
+xs:decimal((abs(5 - 13362.39) * xs:decimal('562.43')))	decimal 7512596.8577
+(round(xs:decimal('2.88')) - abs(round(xs:decimal('480009984')) - xs:decimal(xs:decimal('-6.100'))))	decimal -480009987.1
+sum((abs(number('-860') - xs:decimal('-26296.98605708228276291397')), 4865.21))	double 30302.19605708228
+round(xs:decimal(number('-588.74')))	decimal -589
+round((((0 - 277822397.89) div xs:decimal('901.7')) * (xs:decimal('46.6') - 310183852)) * 100) div 100	decimal 95570598428383.2
+xs:decimal(number('955.4'))	decimal 955.3999999999999772626324556767940521240234375
+round((0 - 64483.80) * 100) div 100	decimal -64483.8
+xs:decimal(number('-289.0'))	decimal -289
+round(abs(abs(xs:decimal('-46.1230') - xs:decimal('-365.11')) - round((0 - 9.89))))	decimal 329
+(round(round(xs:decimal('580.30') * 100) div 100) div xs:decimal(round(xs:decimal('-7.5773') * 100) div 100))	decimal -76.517150395778364116
+xs:decimal(xs:decimal('30.3'))	decimal 30.3
+xs:decimal((((0 - 839.6774) * number('44.92')) div round(number('15.1') * 100) div 100))	decimal -0.2497901245562913763453849469442502595484256744384765625
+(round(xs:decimal('675.18') * 100) div 100 + round(37.91 * 100) div 100)	decimal 713.09
+round(round(xs:decimal('396498773.10') * 100) div 100 * 100) div 100	decimal 396498773.1
+((number('-99.0') div 213350410.46) - xs:decimal('14.28'))	double -14.280000464025354
+sum((round(sum((86.36, 27, xs:decimal('953.70'), 455.86)) * 100) div 100))	decimal 1522.92
+(xs:decimal('0') div xs:decimal('-6.54608331746071187822'))	decimal 0
+abs((172.40 div number('-48.48')) - sum(((0 - 13562), xs:decimal('-196.52'), (0 - 290324342))))	double 2.9033809696389437E8
+xs:decimal(number('976559532'))	decimal 976559532
+xs:decimal(xs:decimal(xs:decimal((0 - 487.8))))	decimal -487.8
+round(xs:decimal('6.4187') * 100) div 100	decimal 6.42
+abs(round(number('-929') * 100) div 100 - sum((xs:decimal('14322.25'))))	double 15251.25
+round(number('454.17') * 100) div 100	double 454.17
+(xs:decimal('-98793.84') div xs:decimal('-976295235.50'))	decimal 0.0001011925864304804
+round((0 - 69.3) * 100) div 100	decimal -69.3
+(xs:decimal(35273.42) * (0 - 25971.2))	decimal -916093045.504
+xs:decimal(round((xs:decimal('1.57') * xs:decimal('0.771')) * 100) div 100)	decimal 1.21
+round(number('3.10') * 100) div 100	double 3.1
+round(number('683.4') * 100) div 100	double 683.4
+(abs(xs:decimal('520364503.7560') - xs:decimal('47533')) - round(number('905496325.99') * 100) div 100)	double -3.85179355234E8
+(round(number('0.67939200512034881307') * 100) div 100 div xs:decimal(xs:decimal(48.8315)))	double 0.013925437473761815
+(xs:decimal('-1') + number('-168.20'))	double -169.2
+round(round(xs:decimal(28) * 100) div 100)	decimal 28
+abs(number('7') - xs:decimal('7'))	double 0
+abs(round(xs:decimal('53761.28299505615371000034') * 100) div 100 - xs:decimal((0 - 87)))	decimal 53848.28
+(round(xs:decimal('71.82549725842047371459') * 100) div 100 div xs:decimal((0 - 8.41800621708395388862)))	decimal -8.532899376365907228
+round(xs:decimal(xs:decimal('97')))	decimal 97
+xs:decimal((abs(number('-537.90') - 843.7) - (493135964 + xs:decimal('92668.0'))))	decimal -493227250.39999997615814208984375
+round(abs(abs((0 - 6.53) - xs:decimal('796872584')) - (xs:decimal('712.91') + (0 - 586.90))))	decimal 796872465
+sum((round(number('7.2744')), 52.9, ((0 - 733.24) div (0 - 663117482)), xs:decimal(3616)))	double 3675.900001105747
+(round(number('-5.93') * 100) div 100 = xs:decimal(abs(number('0.29') - number('8.15'))))	boolean false
+sum((round((0 - 87.69035089852674048756)), round(55360.20), round(xs:decimal('-0.14') * 100) div 100))	decimal 55271.86
+(18.14 div number('477347124.19430907089728277505'))	double 3.8001695371303686E-8
+(xs:decimal(xs:decimal(number('12322'))) = abs(xs:decimal('14') - number('88240.24')))	boolean false
+round(abs(xs:decimal(xs:decimal('57487')) - abs(xs:decimal('-58.81') - number('-45.17'))))	double 57473
+xs:decimal(abs(round(55.54) - round(number('-160.52427566411669069760'))))	decimal 217

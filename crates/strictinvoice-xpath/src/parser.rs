@@ -311,6 +311,11 @@ impl Parser<'_> {
         loop {
             let offset = self.offset();
             let step = self.step()?;
+            // It would also start from comments, which are not in the node model.
+            if matches!(step, Step::Expr(_)) && steps.last() == Some(&any_descendant()) {
+                let construct = "a step behind // that is not a name";
+                return Err(CompileError::unsupported(construct, offset));
+            }
             let descend = self.is("//");
             if !descend && !self.is("/") {
                 return Ok(match step {

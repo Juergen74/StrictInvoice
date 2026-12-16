@@ -328,6 +328,11 @@ fn mistakes_are_refused_with_their_position() {
     ] {
         assert_eq!(invalid(source), offset, "{source}");
     }
+    // Comments are not in the node model, so this could count too little.
+    for source in ["//.", "a//xs:decimal(.)"] {
+        let construct = "a step behind // that is not a name";
+        assert_eq!(unsupported(source).0, construct, "{source}");
+    }
     // Only nodes have anything below them.
     for source in [
         "1/a",

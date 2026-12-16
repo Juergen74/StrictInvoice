@@ -17,7 +17,7 @@ repository.
 ## Implementation
 
 There is **no validator**. `strictinvoice-xml` can read XML, and
-`strictinvoice-xpath` can compile expressions but not evaluate them. The other
+`strictinvoice-xpath` can compile and evaluate expressions. The other
 three library crates contain no code, only their names, purposes and documented
 dependencies.
 
@@ -25,8 +25,8 @@ dependencies.
 |---|---|
 | Workspace and tooling (M1) | Implemented |
 | XML core (M2) | Implemented |
-| XPath compilation (M3) | Implemented, awaiting review |
-| XPath evaluation (M4) | Not yet implemented |
+| XPath compilation (M3) | Implemented |
+| XPath evaluation (M4) | Implemented, awaiting review |
 | XSD (M5) | Not yet implemented |
 | Schematron (M6) | Not yet implemented |
 | Package loader (M7) | Not yet implemented |
@@ -104,7 +104,6 @@ Made once with temporary programs that are not part of the repository:
 
 ### Not covered
 
-- The shared work budget. Nothing uses it before XPath evaluation (M4).
 - Encodings other than UTF-8, and XML 1.1.
 - A repeatable comparison with Xerces on official files. `oracle-compare` may
   use only the public crate, which has no API yet.
@@ -145,5 +144,53 @@ Made once with temporary programs that are not part of the repository:
 
 ### Not covered
 
-- Evaluation (M4), and the node kinds that a rule context can select (M6).
+- The node kinds that a rule context can select (M6).
 - A repeatable comparison with Saxon in the repository.
+
+## M4 in detail
+
+`strictinvoice-xpath` evaluates compiled expressions on a node, with variables
+and named documents. Results are typed sequences. An error has the code of the
+standard, or names a limit. Many evaluations share one budget of steps.
+
+### Tests in the repository
+
+18 more tests cover the rows of VALIDATION_REQUIREMENTS.md, sections 4 and 5, and
+3 check the limit of items and the steps that `tokenize` pays for its tokens.
+One of them repeats 1,000 generated amount calculations with results recorded
+from Saxon, in `tests/amounts.tsv`.
+
+### Comparison with Saxon
+
+Made once with temporary programs that are not part of the repository. They
+applied the rules in file order, with the first matching rule of a pattern.
+
+| Input | Result |
+|---|---|
+| All rules on the 57 Factur-X examples: 9,403 firings, 21,321 checks | Every check equal, no error. Firings and checks per example equal the recorded official baseline |
+| All rules on 1,200 randomly damaged examples: 453,199 checks | Equal, with the same error codes, apart from 8 checks |
+| 300,000 generated amount calculations | Equal, apart from 136 in the last digits of a division or the text of a double |
+| 400,000 random expressions on a small document | Equal values, apart from `substring` with a fractional start. Expressions with an error can differ in the code, or in whether the error is reached, also because Saxon reports some type errors before the run |
+
+The 8 checks compare a list that contains an invalid number. This and the other
+differences are explained in VALIDATION_REQUIREMENTS.md, sections 4.6 to 4.10.
+
+### Speed
+
+Release build on an x86-64 Mac, all rules of the profile, one thread:
+
+| Invoice | Time | Steps |
+|---|---|---|
+| Slowest of the 57 examples | 0.05 s | 2 million |
+| EN 16931, 1,000 lines | 2 s | 51 million |
+| EXTENDED, 1,000 lines | 9 s; Saxon 33 s | 255 million |
+| EXTENDED, 5,000 lines | 23 s | Stops at the limit of 500 million |
+
+Some official rules visit all lines again for every line. **With the present
+limit, a very large EXTENDED invoice is therefore reported as incomplete.** Not
+evaluating the same path again would help, and belongs to hardening (M10).
+
+### Not covered
+
+- Rule placement, accounting and reports (M6).
+- A repeatable comparison with Saxon on official files in the repository.

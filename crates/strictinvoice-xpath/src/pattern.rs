@@ -12,7 +12,6 @@ use crate::{CompileError, MAX_NESTING};
 #[derive(Debug, Clone)]
 pub(crate) struct Pattern {
     source: String,
-    #[cfg_attr(not(test), expect(dead_code, reason = "used by the evaluation"))]
     regex: regex::Regex,
 }
 
@@ -41,6 +40,14 @@ impl Pattern {
             source: source.into(),
             regex,
         })
+    }
+
+    pub(crate) fn is_match(&self, text: &str) -> bool {
+        self.regex.is_match(text)
+    }
+
+    pub(crate) fn split<'t>(&self, text: &'t str) -> impl Iterator<Item = &'t str> {
+        self.regex.split(text)
     }
 
     pub(crate) fn source(&self) -> &str {

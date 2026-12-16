@@ -383,6 +383,9 @@ folder does not change the resource-set value. The inspected ZIP has SHA-256
 | Tokens; nesting per expression | 10,000; 64 |
 | Evaluation steps per invoice | 500 million |
 
+One sequence holds at most 2 million items, and one number at most about 2,000
+digits. An evaluation step is about one node, one item or one byte of text.
+
 These are assumptions to be tuned by measurement. A load limit is a loading
 error. A limit reached during validation is a gap.
 
