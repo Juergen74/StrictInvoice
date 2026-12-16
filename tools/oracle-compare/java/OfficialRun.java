@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import javax.xml.XMLConstants;
@@ -42,7 +44,8 @@ import org.xml.sax.SAXParseException;
  *
  * Development only. The ZIP is read in memory and nothing is written to disk.
  * Only counts, rule IDs, entry names and hashes are printed, as tab-separated
- * lines.
+ * lines. With the argument "altered", it instead validates altered copies of the
+ * EN 16931 examples, and prints each with what was changed, for a comparison.
  */
 public final class OfficialRun {
     private static final String SCH = "http://purl.oclc.org/dsdl/schematron";
@@ -60,11 +63,11 @@ public final class OfficialRun {
     private final TreeMap<String, byte[]> files = new TreeMap<>();
 
     public static void main(String[] args) throws Exception {
-        new OfficialRun().run(Path.of(args[0]));
+        new OfficialRun().run(Path.of(args[0]), args.length > 1 && args[1].equals("altered"));
         OUT.flush();
     }
 
-    private void run(Path zip) throws Exception {
+    private void run(Path zip, boolean altered) throws Exception {
         byte[] archive = Files.readAllBytes(zip);
         line("meta", "package_sha256", sha256(archive));
         for (String jar : System.getProperty("java.class.path").split(File.pathSeparator)) {
@@ -81,6 +84,10 @@ public final class OfficialRun {
                     files.put(name, in.readAllBytes());
                 }
             }
+        }
+        if (altered) {
+            altered();
+            return;
         }
         for (String[] names : PROFILES) {
             Profile profile = new Profile(names[2], names[1]);
@@ -102,6 +109,86 @@ public final class OfficialRun {
         profile.validate("control", "type code 999", replace(xml, "<ram:TypeCode>380<", "<ram:TypeCode>999<"));
         profile.validate("control", "amount abc",
             replace(xml, "<ram:GrandTotalAmount>", "<ram:GrandTotalAmount>abc"));
+    }
+
+    /** Each example as it is, cut off, and with two changes for each of its elements. */
+    private void altered() throws Exception {
+        String[] names = PROFILES[3];
+        Profile profile = new Profile(names[2], names[1]);
+        int number = 0;
+        for (Map.Entry<String, byte[]> file : files.entrySet()) {
+            if (!file.getKey().startsWith(names[0]) || !file.getKey().endsWith(".xml")) {
+                continue;
+            }
+            String label = file.getKey().substring(file.getKey().lastIndexOf('/') + 1);
+            String xml = new String(file.getValue(), StandardCharsets.UTF_8);
+            line("original", HexFormat.of().formatHex(file.getValue()));
+            profile.compare(label + " as it is", xml, "", "");
+            profile.compare(label + " cut off", xml.substring(0, xml.length() / 2), "", "");
+            for (Span span : spans(xml)) {
+                String before = xml.substring(0, span.start);
+                String element = xml.substring(span.start, span.end);
+                String after = xml.substring(span.end);
+                String place = label + " element " + span.number + " " + span.name;
+                profile.compare(place + " removed", before, "", after);
+                if (!span.isLeaf) {
+                    profile.compare(place + " twice", before + element, element, after);
+                    continue;
+                }
+                String value = xml.substring(span.textStart, span.textEnd);
+                String[] values = {"", "0", "-1", "x", "999", value + "1", " " + value + " ", "S", "EUR", "DE", "20250230", "1.005"};
+                String changed = values[number++ % values.length];
+                profile.compare(place + " = '" + space(changed) + "'",
+                    xml.substring(0, span.textStart), changed, xml.substring(span.textEnd));
+            }
+        }
+    }
+
+    private static final class Span {
+        int number;
+        String name;
+        int start;
+        int textStart;
+        int textEnd;
+        int end;
+        boolean isLeaf = true;
+    }
+
+    /** The elements in document order. Enough for the examples, which have no CDATA. */
+    private static List<Span> spans(String xml) {
+        Matcher tags = Pattern.compile("<!--.*?-->|<\\?.*?\\?>|<(/?)([^\\s/>]+)[^>]*?(/?)>", Pattern.DOTALL).matcher(xml);
+        List<Span> found = new ArrayList<>();
+        List<Span> open = new ArrayList<>();
+        while (tags.find()) {
+            if (tags.group(2) == null) {
+                continue;
+            }
+            Span span;
+            if (tags.group(1).isEmpty()) {
+                if (!open.isEmpty()) {
+                    open.get(open.size() - 1).isLeaf = false;
+                }
+                span = new Span();
+                span.number = found.size() + 1;
+                span.name = tags.group(2);
+                span.start = tags.start();
+                span.textStart = tags.end();
+                found.add(span);
+                if (tags.group(3).isEmpty()) {
+                    open.add(span);
+                    continue;
+                }
+                span.isLeaf = false;
+            } else {
+                span = open.remove(open.size() - 1);
+            }
+            span.textEnd = tags.start();
+            span.end = tags.end();
+        }
+        if (!open.isEmpty()) {
+            throw new IllegalStateException("an example is not read correctly");
+        }
+        return found;
     }
 
     private static byte[] replace(String xml, String from, String to) {
@@ -177,7 +264,56 @@ public final class OfficialRun {
                 .newTemplates(new StreamSource(stream(files.get(xslt)), "memory:/rules.xslt"));
         }
 
+        /**
+         * Prints the label, outcome, counts and findings with their places, and
+         * how the XML is made: bytes from the start of the original, new bytes,
+         * and bytes from its end.
+         */
+        void compare(String label, String before, String changed, String after) throws Exception {
+            byte[] xml = (before + changed + after).getBytes(StandardCharsets.UTF_8);
+            String content = before.getBytes(StandardCharsets.UTF_8).length + "\t"
+                + HexFormat.of().formatHex(changed.getBytes(StandardCharsets.UTF_8)) + "\t"
+                + after.getBytes(StandardCharsets.UTF_8).length;
+            Result result;
+            try {
+                result = run(label, xml);
+            } catch (SAXParseException e) {
+                line(label, "not-well-formed", "-", "-", "-", "", "", content);
+                return;
+            } catch (TransformerException e) {
+                line(label, "error", "-", "-", "-", "", "", content);
+                return;
+            }
+            if (result.violations > 0) {
+                line(label, "xsd-invalid", "-", "-", "-", "", "", content);
+                return;
+            }
+            List<String> errors = places(result.errors);
+            errors.addAll(places(result.reports));
+            line(label, "xsd-valid", result.distinct, result.fired, result.instances,
+                String.join("|", errors), String.join("|", places(result.warnings)), content);
+        }
+
+        private List<String> places(List<Element> findings) {
+            List<String> places = new ArrayList<>();
+            for (Element finding : findings) {
+                places.add(finding.getAttribute("id") + " " + finding.getAttribute("location"));
+            }
+            return places;
+        }
+
         void validate(String kind, String label, byte[] xml) throws Exception {
+            Result result = run(label, xml);
+            if (result.violations > 0) {
+                // Rule results are only defined on schema-valid input.
+                line(kind, name, label, sha256(xml), "xsd-violations:" + result.violations, "-", "-", "-", "-", "-", "-");
+                return;
+            }
+            line(kind, name, label, sha256(xml), "xsd-valid", result.distinct, result.fired, result.instances,
+                ids(result.errors), ids(result.warnings), result.reports.size());
+        }
+
+        private Result run(String label, byte[] xml) throws Exception {
             List<String> violations = new ArrayList<>();
             Validator validator = schema.newValidator();
             validator.setErrorHandler(new ErrorHandler() {
@@ -187,9 +323,7 @@ public final class OfficialRun {
             });
             validator.validate(source(xml));
             if (!violations.isEmpty()) {
-                // Rule results are only defined on schema-valid input.
-                line(kind, name, label, sha256(xml), "xsd-violations:" + violations.size(), "-", "-", "-", "-", "-", "-");
-                return;
+                return new Result(violations.size(), 0, 0, 0, List.of(), List.of(), List.of());
             }
             DOMResult result = new DOMResult();
             Transformer transformer = templates.newTransformer();
@@ -218,13 +352,13 @@ public final class OfficialRun {
                 distinct.add(context);
                 instances += count;
             }
-            List<String> errors = new ArrayList<>();
-            List<String> warnings = new ArrayList<>();
+            List<Element> errors = new ArrayList<>();
+            List<Element> warnings = new ArrayList<>();
             for (Element failure : elements(svrl, SVRL, "failed-assert")) {
-                ("warning".equals(failure.getAttribute("flag")) ? warnings : errors).add(failure.getAttribute("id"));
+                ("warning".equals(failure.getAttribute("flag")) ? warnings : errors).add(failure);
             }
-            line(kind, name, label, sha256(xml), "xsd-valid", distinct.size(), fired.size(), instances,
-                join(errors), join(warnings), elements(svrl, SVRL, "successful-report").size());
+            return new Result(0, distinct.size(), fired.size(), instances, errors, warnings,
+                elements(svrl, SVRL, "successful-report"));
         }
     }
 
@@ -279,9 +413,13 @@ public final class OfficialRun {
         return text.strip().replaceAll("\\s+", " ");
     }
 
-    private static String join(List<String> ids) {
+    private static String ids(List<Element> failures) {
+        List<String> ids = failures.stream().map(failure -> failure.getAttribute("id")).toList();
         return ids.isEmpty() ? "-" : String.join(",", ids);
     }
+
+    private record Result(int violations, int distinct, int fired, int instances,
+        List<Element> errors, List<Element> warnings, List<Element> reports) { }
 
     private static String sha256(byte[] content) throws Exception {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));

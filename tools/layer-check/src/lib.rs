@@ -58,10 +58,9 @@ pub const RULES: &[Rule] = &[
         workspace: &[],
         external: &["serde_json"],
     },
-    // Gets the edge to `strictinvoice` when there is a validator to compare.
     Rule {
         name: "oracle-compare",
-        workspace: &[],
+        workspace: &["strictinvoice"],
         external: &[],
     },
 ];

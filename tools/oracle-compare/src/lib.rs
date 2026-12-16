@@ -2,8 +2,7 @@
 //!
 //! Development tooling only. It runs the official files of a locally supplied
 //! package through Xerces and Saxon-HE and compares the outcome with a recorded
-//! baseline. There is no StrictInvoice validator yet, so nothing here says
-//! anything about one.
+//! baseline. The test `end_to_end` compares StrictInvoice with the same process.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -73,6 +72,24 @@ impl Setup {
 
     /// Runs the official validation and returns its result lines.
     pub fn run(&self) -> Result<String, String> {
+        self.java(&[])
+    }
+
+    /// Runs the official validation on altered copies of the EN 16931 examples,
+    /// which are made in memory. A line `original` has an example in hexadecimal
+    /// digits. The lines after it have a label, the outcome, distinct rules,
+    /// firings, check instances, errors, warnings, and the altered copy: bytes
+    /// from the start of the original, new bytes, and bytes from its end.
+    pub fn run_altered(&self) -> Result<String, String> {
+        self.java(&["altered"])
+    }
+
+    /// Path of the official ZIP.
+    pub fn package(&self) -> &Path {
+        &self.package
+    }
+
+    fn java(&self, arguments: &[&str]) -> Result<String, String> {
         let class_path = std::env::join_paths(JARS.iter().map(|jar| self.saxon.join(jar)))
             .map_err(|error| error.to_string())?;
         let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("java/OfficialRun.java");
@@ -81,6 +98,7 @@ impl Setup {
             .arg(class_path)
             .arg(program)
             .arg(&self.package)
+            .args(arguments)
             .output()
             .map_err(|error| format!("cannot run Java: {error}"))?;
         let messages = String::from_utf8_lossy(&output.stderr);

@@ -18,6 +18,8 @@ pub struct ResourceGroup {
     /// The path from the folder that holds the schema tree. It is empty if the
     /// package itself is the folder.
     pub folder: String,
+    /// The title in the first Schematron file that has one.
+    pub title: Option<String>,
     /// In the order of the names.
     pub resources: Vec<Resource>,
     /// The hash of a text with one line for each file, in the order of the
@@ -160,6 +162,7 @@ fn group(folder: String, files: Vec<(String, Role, Vec<u8>)>) -> ResourceGroup {
     for version in versions_after(split(&folder).1, "factur-x") {
         schema_version.add(version, format!("name of {folder}"));
     }
+    let mut title = None;
     let mut resources = Vec::new();
     let mut list = String::new();
     for (name, by_name, bytes) in files {
@@ -184,10 +187,12 @@ fn group(folder: String, files: Vec<(String, Role, Vec<u8>)>) -> ResourceGroup {
                 }
             }
             if role == Role::Schematron {
-                for title in root.children().filter(|it| is(it, SCHEMATRON, "title")) {
-                    for version in versions_after(&title.string_value(), "factur-x") {
+                for node in root.children().filter(|it| is(it, SCHEMATRON, "title")) {
+                    let text = node.string_value();
+                    for version in versions_after(&text, "factur-x") {
                         schema_version.add(version, format!("title in {name}"));
                     }
+                    title.get_or_insert_with(|| text.trim().to_owned());
                 }
             }
         }
@@ -206,6 +211,7 @@ fn group(folder: String, files: Vec<(String, Role, Vec<u8>)>) -> ResourceGroup {
     }
     ResourceGroup {
         folder,
+        title,
         resources,
         sha256: Sha256::of(list.as_bytes()),
         schema_version: schema_version.conclude(),

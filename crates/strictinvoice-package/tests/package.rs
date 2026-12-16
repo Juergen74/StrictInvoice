@@ -134,6 +134,7 @@ fn finds_the_files_of_each_profile() {
         panic!("{package:?}");
     };
     assert_eq!(a.folder, "1_Factur-X_1.2.3_A");
+    assert_eq!(a.title.as_deref(), Some("Rules for Factur-X; 1.2.3; A"));
     let expected = [
         ("a.sch".to_owned(), Role::Schematron),
         ("a.xsd".to_owned(), Role::Schema),

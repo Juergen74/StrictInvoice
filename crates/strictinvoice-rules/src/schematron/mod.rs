@@ -107,6 +107,11 @@ impl Schematron {
         &self.rules
     }
 
+    /// The assertions and reports in the file, also the unsupported ones.
+    pub fn source_checks(&self) -> usize {
+        self.source.checks
+    }
+
     /// The guideline identifiers that the rules accept in an invoice. Empty if
     /// no rule has a code list for them. If one cannot be read, that is one of
     /// the [`problems`](Self::problems).
