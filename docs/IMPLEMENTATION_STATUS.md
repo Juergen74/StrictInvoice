@@ -17,10 +17,10 @@ repository.
 ## Implementation
 
 There is **no validator** for invoices yet. `strictinvoice-xml` can read XML,
-`strictinvoice-xpath` can compile and evaluate expressions, and
+`strictinvoice-xpath` can compile and evaluate expressions,
 `strictinvoice-rules` can check a document against an XSD and run Schematron
-rules on it. Nothing connects these parts yet. The other two library crates
-contain no code, only their names, purposes and documented dependencies.
+rules on it, and `strictinvoice-package` can load a package. Nothing connects
+these parts yet. The crate `strictinvoice` contains no code.
 
 | Area | Status |
 |---|---|
@@ -29,8 +29,8 @@ contain no code, only their names, purposes and documented dependencies.
 | XPath compilation (M3) | Implemented |
 | XPath evaluation (M4) | Implemented |
 | XSD (M5) | Implemented |
-| Schematron (M6) | Implemented, awaiting review |
-| Package loader (M7) | Not yet implemented |
+| Schematron (M6) | Implemented |
+| Package loader (M7) | Implemented, awaiting review |
 | Public API (M8) | Not yet implemented |
 | Remaining profiles (M9) | Not yet implemented |
 | Hardening (M10) | Not yet implemented |
@@ -64,7 +64,7 @@ describes the **official** process. It says nothing about StrictInvoice.
 
 - The four XRechnung examples. Their rules are not in the package.
 - libxml2 as a second opinion on XSD.
-- `tools/test-package`. Nothing needs it before the package loader.
+- `tools/test-package`. The tests of the package loader build their own packages.
 - The official package in CI. `official_package` reports SKIPPED there.
 
 ## M2 in detail
@@ -269,7 +269,7 @@ identifier is found in each.
 
 ### Tests in the repository
 
-- 21 tests use rules and documents written for this project. They cover the first
+- 22 tests use rules and documents written for this project. They cover the first
   match in a pattern, variables, warnings, generated IDs, identifiers, each row
   of the gap table that concerns Schematron, and every unsupported construct.
 - 9 tests break an invariant on purpose, check the limit of findings with a small
@@ -295,3 +295,47 @@ compared, for every rule, the firings, each failure and each gap.
 - Limits for hostile rule files. The time for finding rules grows with rules
   times elements, and is not part of the step limit (M10).
 - Speed. It is that of M4.
+
+## M7 in detail
+
+`strictinvoice-package` reads a ZIP file or an extracted folder into memory and
+writes nothing to disk. It groups the files of each profile, gives each a role
+and a SHA-256, and records versions with their evidence. It compiles nothing.
+
+- Every entry is checked before any is read, also those that are not needed. The
+  size of a file is checked while it is read, and its checksum after that.
+- Versions come only from names, comments and titles in the package. Evidence
+  that disagrees gives *unknown* with the values found.
+- The limit for one rule, schema or code-list file is now 16 MB everywhere. The
+  Schematron engine had 64 MB before.
+
+`zip` 9.9.0 reads only deflated and stored files, with `zlib-rs`, which is
+written in Rust. Its licence, Zlib, is new in the list of `deny.toml`.
+
+### Tests in the repository
+
+21 tests use packages written for this project. They cover discovery, versions,
+the hashes, each limit with its exact value for a ZIP and a folder, and each kind
+of refusal: unsafe paths, equal paths, links, encryption, contradicting headers,
+hidden entries, wrong sizes, wrong checksums and ZIP64. One test damages a
+package 20,000 times and expects a refusal or correct content, without a panic.
+
+`official_archive` loads the official package in four forms: the ZIP, a renamed
+one, one with another root folder, and the extracted folder. All give the same
+five profiles, versions and resource-set hashes. The expected hashes were made
+with `shasum`. It needs `STRICTINVOICE_ZUGFERD_PACKAGE` and prints SKIPPED
+without it, as in CI.
+
+### Checked once by hand
+
+- The official files packed again with Info-ZIP, also as a stream, and with
+  `ditto`, `bsdtar`, `jar` and Python give the same hashes.
+- Release build on an x86-64 Mac: the official ZIP loads in 0.13 s. The worst
+  archive tried, 496 MB of markup in 31 files, takes 5.5 s and 670 MB of memory.
+
+### Not covered
+
+- Names that are not ASCII can be stored in two ways in Unicode. If a tool
+  changes that, the hash changes. No official file that is read has such a name.
+- Windows. Nothing was run there. Testing it is part of M10.
+- Profiles and their availability, which need the compiled rules (M8).

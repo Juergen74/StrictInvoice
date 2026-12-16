@@ -4,11 +4,10 @@ use strictinvoice_xml::{Document, Limits, Node, NodeKind};
 
 use super::model::{Attribute, ComplexType, Component, Content, ExpandedName, Particle, TypeRef};
 use super::{Schema, SimpleType};
-use crate::tree::{self, elements, has_text, is_space};
+use crate::tree::{self, MAX_FILE_BYTES, elements, has_text, is_space};
 use crate::{Problem, ProblemKind};
 
 const XML_SCHEMA: &str = "http://www.w3.org/2001/XMLSchema";
-const MAX_FILE_BYTES: usize = 16_000_000;
 /// Simple types that rename each other. The official schemas use one step.
 const MAX_RENAMES: usize = 64;
 
