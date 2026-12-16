@@ -1,0 +1,16 @@
+[package]
+name = "strictinvoice"
+description = "Strict validation of electronic invoices."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+strictinvoice-package.workspace = true
+strictinvoice-rules.workspace = true
+strictinvoice-xml.workspace = true
+
+[lints]
+workspace = true

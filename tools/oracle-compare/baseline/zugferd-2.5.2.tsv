@@ -1,0 +1,74 @@
+# Results of the OFFICIAL validation process, not of StrictInvoice.
+# Written by `oracle-compare record`. Only names, hashes, counts and rule IDs.
+# meta: name, SHA-256
+# source: profile, patterns, rules, asserts, reports, comparison of .sch and XSLT
+# example and control: profile, name, SHA-256, XSD, distinct rules fired, rule
+#   firings, check instances, failed errors, failed warnings, reports
+meta	package_sha256	4d35c28b486de495b9db58581b1e5b5e38eeaf83b409e813bd8fe1ace7f7d72e
+meta	Saxon-HE-12.9.jar	8f3a9216a537367132293eacbba9df062eace8f8b16a184af59e2e4839d4cd41
+meta	xmlresolver-5.3.3.jar	1fe4d5b92f708dcdb82dbce12919e0171e6b5ca62c6dca6220483625098feb5f
+meta	xmlresolver-5.3.3-data.jar	b0c487ad2f3e558be8d829c916d2458d10aca6a5bafa7a4d0524b70845e48a5c
+source	MINIMUM	5	39	55	11	xslt-tests-equal
+example	MINIMUM	Beispiele/0. MINIMUM/MINIMUM_Buchungshilfe/MINIMUM_Buchungshilfe.xml	3fe9bb8ea24bfd595bd1188ef54789a9a5269e8e9684f3fb86497cbac7bf37a8	xsd-valid	27	27	54	-	-	0
+example	MINIMUM	Beispiele/0. MINIMUM/MINIMUM_Rechnung/MINIMUM_Rechnung.xml	7abfa87a8f0fc4265df5b380702322e8a1a1ee77e0a9315d0c40c30f01f39e34	xsd-valid	27	27	54	-	-	0
+source	BASIC WL	47	179	278	59	xslt-tests-equal
+example	BASIC WL	Beispiele/1. BASIC WL/BASIC-WL_Buchungshilfe/BASIC-WL_Buchungshilfe.xml	972004167d74050eff0d408b2830fd674cc1ac9d2aa63016db9c734d4be1e8c8	xsd-valid	45	47	129	-	-	0
+example	BASIC WL	Beispiele/1. BASIC WL/BASIC-WL_Einfach/BASIC-WL_Einfach.xml	a379421b7f1789ad44d1db24d964c3b3a24380908938d88a253999e151fc8178	xsd-valid	45	47	129	-	-	0
+source	BASIC	63	248	385	87	xslt-tests-equal
+example	BASIC	Beispiele/2. BASIC/B01_Einfach/B01_01_Einfach.xml	d446dd9089a65ec411dd553b580c03742823d36e7d8495679d8610c87be576d6	xsd-valid	70	71	187	-	-	0
+example	BASIC	Beispiele/2. BASIC/B02_Rechnungskorrektur/B02_01_Rechnungskorrektur.xml	6550cd425df2708abee5f0f348baae853e21ff5fb68bfcc0a33ca2ad267d826a	xsd-valid	83	120	297	-	-	0
+example	BASIC	Beispiele/2. BASIC/B03_Taxifahrt/B03_01_Taxifahrt.xml	ed0c75fcf46613354d1c126fcf36b3cecd67156d6ae42d987a5b6c66c3e94bac	xsd-valid	66	84	216	-	-	0
+source	EN 16931	66	373	433	194	xslt-tests-equal
+example	EN 16931	Beispiele/3. EN16931/E01_1_Teilrechnung/E01_01_1_Teilrechnung.xml	c436728d83729b23a0c01c826d0c196f06f84f8c00e4c7890edd8e7f4c11aa8a	xsd-valid	98	189	451	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E02_2_Teilrechnung/E02_01_2_Teilrechnung.xml	bbe72251c63614ffb2bc5ffaf8dcb2cf044d399346e5965b3ff2cdb0a1d563df	xsd-valid	76	83	221	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E03_AbweichenderZahlungsempf/E03_01_AbweichenderZahlungsempf.xml	30e74bd479d5fcb2be6e9dc0dfad95ee289b75f52ec1099ae6494b8876c71734	xsd-valid	84	121	304	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E04_Betriebskostenabrechnung_NEU/E04_01_Betriebskostenabrechnung_NEU.xml	d199d0e31f0c20551b4ae23f3eb7a122913bd90766738fe7939d48a8d821b189	xsd-valid	82	759	1583	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E05_Einfach/E05_01_Einfach.xml	239272bc8c226c8d7f6058fef48722a15a48808dc0536a702662fef24e809fc7	xsd-valid	75	108	279	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E06_Einfach_DueDate/E06_01_Einfach_DueDate.xml	25ab8374608df32dd4a22fdbb6a5b82de327dd458429cd506cbbe0d83ed3b81a	xsd-valid	76	109	281	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E07_Einfach_negativePaymentDue/E07_01_Einfach_negativePaymentDue.xml	e2fa98caef017fcb1cf153d2b4ce006a252697bc8161f202c733324ec6e0408c	xsd-valid	74	107	277	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E08_Elektron_Anlage_XML/E08_01_Elektron_Anlage_XML.xml	02d61f123ef5079af8dfddd9587c2d00624aabb89bd2a34521096529c5046dcd	xsd-valid	88	115	283	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E09_ElektronischeAdresse/E09_01_ElektronischeAdresse.xml	b99578225ea5931a2dbff0b8db01618ea6f604816b8660587eebbeaeb7662b85	xsd-valid	80	172	420	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E10_Gutschrift/E10_01_Gutschrift.xml	579057b368b2cabdc7c08541edb5b142a2fc81724f1fa9d97262d3149fe0761f	xsd-valid	84	118	295	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E11_Haftpflichtversicherung_Versicherungssteuer/E11_01_Haftpflichtversicherung_Versicherungssteuer.xml	ea127f29173945ff071a338b8ad02089246fb899aa4f177ef205b056ed3f435b	xsd-valid	86	106	274	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E12_Innergemeinschaftliche_Lieferungen/E12_01_Innergemeinschaftliche_Lieferungen.xml	0313c6c1b50dd26656fb698c77c29ea68b2b3b2471856ef7cc5ea6fc6421061b	xsd-valid	103	133	312	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E13_Kleinunternehmer_ohneUStId/E13_01_Kleinunternehmer_ohneUStId.xml	6a9fc82ff4d3ddb1cd68a1f86ca0467072fbe6509d42bd840b80b734f8ae5878	xsd-valid	81	81	210	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E14_Kraftfahrversicherung/E14_01_Kraftfahrversicherung.xml	d4e8931a28232305d8973263708717ce2f252d23aef89ddf0d2a63220791644f	xsd-valid	73	97	263	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E15_Miete/E15_01_Miete.xml	597cfbc6a621ad15663b132556f465c6d71dd5cffd04683df2ff6632295fbb63	xsd-valid	78	167	408	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E16_OEPNV/E16_01_OEPNV.xml	d0190786cba527cf2668b5faa7ec5af2c17c2dcd5c5537e1300e612811b9d3af	xsd-valid	79	83	219	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E17_Photovoltaik/E17_01_Photovoltaik.xml	b7c175362a90cea0da7231985a083f46b461911f67f00f2fcf1f8918d05218ea	xsd-valid	75	101	260	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E18_Physiotherapeut/E18_01_Physiotherapeut.xml	a831647993a4a9ebb49b5d44e02e89c7293ff7a7448b8c4ababa0dd64a9ab7ed	xsd-valid	77	97	255	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E19_Rabatte/E19_01_Rabatte.xml	cb0ad9f94b81bfa4af1f9b05ae1e7b84b133b1d09ab2480af14873e4c199c80b	xsd-valid	97	185	444	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E20_Rechnungskorrektur/E20_01_Rechnungskorrektur.xml	4fa87d417b2348805daed2e2e0180914e6595d38aa727692448828ba2cb9d421	xsd-valid	86	143	365	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E21_RechnungsUebertragung/E22_01_RechnungsUebertragung.xml	492c93312b6586ff5becf4e3bdadeeb5881374d52a18b412d3c46bb74d05d36e	xsd-valid	80	169	412	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E22_Reisekosten/E22_01_Reisekosten.xml	4f565f8606d4fad62f73446eb0d84f71dc33718ac85ae746ef7ecb16580b91de	xsd-valid	78	143	356	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E23_Sachversicherung_berechneter_Steuersatz/E23_01_Sachversicherung_berechneter_Steuersatz.xml	5fef158e322bc148eb706a4f772cbcb75c53331e31ca7a4e9e54c8278d53ba06	xsd-valid	70	71	199	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E24_SEPA_Prenotification/E24_01_SEPA_Prenotification.xml	01059a539d4003f5a16e02fe59b8133de3501881473b3cb0755088635cbb7761	xsd-valid	82	113	284	-	-	0
+example	EN 16931	Beispiele/3. EN16931/E25_steuerbefreite_Auslandslieferung/E25_01_steuerbefreite_Auslandslieferung.xml	767bdb9fdd76144c492791710df34e56a43c4fe34772cce96479705ac8d083c6	xsd-valid	101	108	255	-	-	0
+control	EN 16931	type code 999	acfc724e4bce1a10a8cecb138482174b3e2be6b6dc4c3b0dc0b2f441a03e6e9d	xsd-valid	75	108	279	FX-SCH-A-000555	-	0
+control	EN 16931	amount abc	90f6b172fdb4f45f3e0a1487c7713d5596e942955ed1a05aaa4091545d34316a	xsd-violations:2	-	-	-	-	-	-
+source	EXTENDED	82	982	943	521	xslt-tests-equal
+example	EXTENDED	Beispiele/4. EXTENDED/X01_Dauermietrechnung_u_Nebenkostenabrechnung/X01_01_600700800900_Dauermietrechnung_unbefristet_.xml	615ff585dd38ee0b4ff33e08957b705ffc7622fcdfaf070b5807be2a4066718e	xsd-valid	103	164	371	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X01_Dauermietrechnung_u_Nebenkostenabrechnung/X01_02_600700801000_NK_Abrechnung_zur_Dauermietrechnung.xml	e82aa8d8bb5ff5480351f916fed30dc5c96bf6e9016cc1f5846df6806ffc3cbb	xsd-valid	106	199	437	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X01_Dauermietrechnung_u_Nebenkostenabrechnung/X01_03_7600700800900_Dauermietrechnung_KorrekturRE_.xml	e82526f55726a2f246a435918fe850bb7aff96a2c32f461af2ebe1634ae0016b	xsd-valid	106	121	281	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X02_SubInvoiceLines_Buero_Material_Bsp3/X02_01_SubInvoiceLines_Buero_Material_Bsp3__.xml	8d5eb92384ace53954359606231b01975a2a6ea14068eb4a6638bb8387ae803f	xsd-valid	112	276	584	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X03_Abschlagsrechnung_SubInvoiceLine_u_LV_Nr/X03_01_Abschlagsrechnung_SubInvoiceLine_u_LV_Nr.xml	497a82245a11b578db92ed44cfaab4afb21f0250b209d7b5382125e8c760252b	xsd-valid	120	257	540	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X04_Sammelrechnung_3_Bestellungen/X04_01_Sammelrechnung_3_Bestellungen.xml	c4dfb61c6adab30bde30aa4520602e4ee4a21a3930641a3507175ab296810500	xsd-valid	125	388	741	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X05_Bau_Rechnungen Abschlag_SchlussRechnung/X05_01_einfach_Bau__1_Abschlagsrechnung.xml	eecce9f617b417cc593ccd37fa838f2d1c8237bd67f184f081f3799f1fc5b1d1	xsd-valid	109	157	347	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X05_Bau_Rechnungen Abschlag_SchlussRechnung/X05_02_einfach_Bau__2_Abschlagsrechnung.xml	703a8b30896c998b381bd6915d9511288359331cd6ce8f89f525b4f72d949dc1	xsd-valid	112	205	454	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X05_Bau_Rechnungen Abschlag_SchlussRechnung/X05_03_einfach_Bau_Schlussrechnung_mit_Steuer_Zusammenstellung.xml	57af365556143ef7e5dedabee644a08d126b3af4efe7c44a599ea5f108da1264	xsd-valid	123	260	562	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X06_Fallschutz-Set_SubInvoiceLine_Bsp5/X06_01_Fallschutz-Set_SubInvoiceLine_Bsp5.xml	f2163281015a790b4995c28902c176f44591402245aeac3aef251d9a11b7c854	xsd-valid	119	210	448	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X07_Fremdwaehrung/X07_01_Fremdwaehrung.xml	9d0182c34e7e3ceabe42d27a7ea659dd61e359366d1aeab57899448d2cd9b159	xsd-valid	147	177	399	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X08_Herkunftsland_Zolltarif-Nummer__HS___UNSPSC__TST___eCl_ss__STQ/X08_01_Herkunftsland_Zolltarif-Nummer__HS___UNSPSC__TST___eCl_ss__STQ.xml	746d5546d3bd39ed7ea0f5d1ca7e18cdf0ca3433e756a446202931fa7241811e	xsd-valid	137	353	658	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X09_InnergemeinschLieferungMehrereBestellungen/X09_01_InnergemeinschLieferungMehrereBestellungen.xml	2fb190751fa32d29ebc6e5ba9baff94a70f8cdcd2bbe3f7b6da540274913ed60	xsd-valid	115	160	355	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X10_Kleinunternehmer_ohneUStId/X10_01_Kleinunternehmer_ohneUStId.xml	d60dca2b3146cd87374fedc72401b788877ebab83b4d049512e8c858cdaf8480	xsd-valid	84	92	233	-	BR-FXEXT-E-08rev	0
+example	EXTENDED	Beispiele/4. EXTENDED/X11_Kostenrechnung/X11_01_Kostenrechnung.xml	27c07a7906d45df74b6fb3752c2f3ce31536827d06819083681931be2693400b	xsd-valid	116	217	487	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X12_Maschinen-Serial_NR__BT-X-307/X12_01_Maschinen-Serial_NR__BT-X-307.xml	9df25ce0a7a422baf0624e36988844b7d1c7e3866e209aca11eeb8f26e28109f	xsd-valid	114	126	285	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X13_Projektabschlussrechnung/X13_01_Projektabschlussrechnung.xml	de3c9452b3f5fa1c46c47b06eceb1e8193dca8436a07d38ddf9b4bda8f6abe3f	xsd-valid	102	146	318	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X14_Rechnungskorrektur/X14_01_Rechnungskorrektur.xml	7bab907d1edf74ac46c5170dafaf3f8e226f981da5c55f781e18faaf1c3dbd20	xsd-valid	114	191	436	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X15_steuerfreie_Innergemeinschaftliche_Lieferung/X15_01_steuerfreie_Innergemeinschaftliche_Lieferung.xml	6fabd9b42a504aff6dc4cbc5c133c5df70464b93fe348670c513d8e3030c2299	xsd-valid	124	212	423	-	BR-FXEXT-E-08rev	0
+example	EXTENDED	Beispiele/4. EXTENDED/X16_Stornogutschrift_zur_Rechnung/X16_01_Stornogutschrift_zu_RE.xml	8ac4806510ee7bca750d15501eb6047d85bbc8a63b1e906ca4dd1b38e9e667e4	xsd-valid	117	169	356	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X16_Stornogutschrift_zur_Rechnung/X16_02_Rechnung_für_Storno_Gutschrift_.xml	2279cbec7582126b531cbfde960c27f9d5771ca2e043e20e72448367320229ee	xsd-valid	122	171	360	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X17_SubInvoiceLines_Hardware_Bsp2/X17_01_SubInvoiceLines_Hardware_Bsp2.xml	81bba4798ea0c1023767bbe50b2558e2d1f02fbf6c348a647c6ee902150c392d	xsd-valid	112	232	494	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X18_Subinvoiceline Kaffee Bundle Set Bsp 4/X18_01_SubInvoiceLines_Kaffee_Bundle_Set_Bsp4___.xml	8384fda8a544ff042403525db1f54bc4003b7ce7deb24ca2225bbee38cbcc630	xsd-valid	114	237	513	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X19_Warenrechnung/X19_01_Warenrechnung.xml	d2658217c95e1693ea07bc37c2ef1a75cb07b9af857d27f52d44a853fb0750c7	xsd-valid	127	306	679	-	-	0
+example	EXTENDED	Beispiele/4. EXTENDED/X20_SubInvoiceLines_Buero_Material_Bsp3__/X20_01_SubInvoiceLines_Buero_Material_Bsp3__.xml	8d5eb92384ace53954359606231b01975a2a6ea14068eb4a6638bb8387ae803f	xsd-valid	112	276	584	-	-	0
