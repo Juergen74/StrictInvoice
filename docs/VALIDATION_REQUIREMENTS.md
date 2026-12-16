@@ -1,0 +1,417 @@
+# StrictInvoice validation requirements
+
+**Status:** measured on 2026-12-16 from the local `ZUGFeRD_2.5.2_DE.zip`
+(Factur-X 1.09.2). It covers the five Factur-X profiles only.
+
+How to read the labels:
+
+- **Verified** — counted in the package, or observed with Saxon-HE 12.9, Xerces
+  (in OpenJDK 21) or libxml2 (`xmllint`).
+- **Specified** — taken from the W3C rules for XPath 2.0 and XML Schema, not
+  separately observed here. Must be covered by tests.
+- **Decision** — how StrictInvoice will behave.
+
+## 1. Profiles and rule files
+
+Verified. Each profile has one Schematron file, one code-list file and four XSD
+files in its own folder.
+
+| Profile | Patterns | Rules | Asserts | Reports | `let` | Asserts flagged `warning` |
+|---|---|---|---|---|---|---|
+| MINIMUM | 5 | 39 | 55 | 11 | 9 | 0 |
+| BASIC WL | 47 | 179 | 278 | 59 | 39 | 0 |
+| BASIC | 63 | 248 | 385 | 87 | 49 | 1 |
+| EN 16931 | 66 | 373 | 433 | 194 | 59 | 4 |
+| EXTENDED | 82 | 982 | 943 | 521 | 210 | 22 |
+
+## 2. Schematron
+
+Verified. Used: `schema`, `title`, `ns`, `pattern`, `rule`, `assert`, `report`,
+`let` inside rules, and `flag="warning"`. The query binding is `xslt2`. Nothing
+else occurs.
+
+Required behaviour:
+
+- **First match wins in each pattern.** The first rule in file order whose
+  context matches a node fires for it. Other patterns are independent. One
+  pattern in EN 16931 has 308 rules, and 31 groups of them share a path.
+- A node matches a context if the context, evaluated as an XSLT match pattern,
+  selects it.
+- `let` values are `.` or one attribute. They are in scope for later
+  assertions of the same rule.
+- An `assert` fails when its test is false. A `report` fails when its test is
+  true. All 872 reports have no ID.
+- `document()` takes one literal file name. It is resolved when the rules are
+  compiled, only inside the loaded package.
+- Any other element, attribute or query binding is reported as unsupported.
+
+## 3. XPath features
+
+Verified by parsing all 5,153 expressions with a strict grammar.
+
+| Group | Used |
+|---|---|
+| Paths | Child and attribute steps, `.`, `..`, `/`, `//`, `*`, one `ancestor::` |
+| Predicates | Boolean, and positional with the literal `[1]` |
+| Operators | `or`, `and`, `+`, `-`, `*`, `div` |
+| General comparisons | `=`, `!=`, `<`, `<=`, `>`, `>=` |
+| Value comparisons | `le`, `eq`, `ne`, all in EXTENDED |
+| Bindings | `every`, `some`, and `for` with several variables |
+| Other | Sequence constructor, empty-argument calls, `cast as xs:boolean`, `xs:decimal()` as a path step |
+| Functions | `abs`, `concat`, `contains`, `count`, `document`, `exists`, `false`, `matches`, `normalize-space`, `not`, `number`, `round`, `string-length`, `substring`, `substring-after`, `sum`, `tokenize`, `true`, `upper-case`, `xs:decimal` |
+
+Not used: `if`, `idiv`, `mod`, `to`, unions, `intersect`, `except`,
+`instance of`, `castable`, `position()`, `last()`, dates.
+
+## 4. XPath semantics
+
+In the examples, `c` selects two elements (`0.1`, `0.2`), `zz` selects nothing,
+`b` is `119.1`, `e` is an empty element. Each result is verified with Saxon
+unless marked as specified.
+
+### 4.1 Sequences and cardinality
+
+- Every value is a flat sequence of nodes or typed atomic values. One item and a
+  sequence of one item are the same thing.
+- Path results are in document order without duplicates (specified).
+- Text taken from a node is `xs:untypedAtomic`, not a string. **XSD types are
+  never attached to nodes**, because the official run sees untyped input.
+- Functions and arithmetic that expect one item raise an error for two:
+  `string-length(c)`, `concat('a', c)`, `xs:decimal(c)` and `c - 1` all give
+  `XPTY0004`.
+
+### 4.2 Empty sequences
+
+| Expression | Result |
+|---|---|
+| `xs:decimal(zz)`, `round(zz)`, `abs(zz)`, `zz - 1` | Empty |
+| `sum(zz)` | Integer 0 |
+| `string-length(zz)` | 0 |
+| `normalize-space(zz)`, `upper-case(zz)`, `substring-after(zz, '.')` | Empty string |
+| `concat('a', zz, 'b')` | `ab` |
+| `number(zz)` | `NaN` |
+| `matches(zz, '^$')` | True |
+| `zz cast as xs:boolean` | Error `XPTY0004` |
+| `every $x in zz satisfies false()` | True |
+| `some $x in zz satisfies true()` | False |
+| `for $x in zz return true()` | Empty, so the test is false |
+
+The last row matters. EXTENDED starts tests with bindings such as
+`for $rate in xs:decimal(ram:RateApplicablePercent)`. Without a rate the
+assertion **fails**. It is not skipped.
+
+### 4.3 Effective boolean value of a test
+
+| Value | Result |
+|---|---|
+| Empty sequence | False |
+| First item is a node | True |
+| One boolean | Itself |
+| One string | False only if empty, so `'false'` is true |
+| One number | False if 0 or `NaN` |
+| Two or more items starting with an atomic value | Error |
+
+PEPPOL-EN16931-R008 tests the bare word `false`. That is a path to a child
+element named `false`, so it is empty and the assertion fails as intended. It
+must not be treated as `false()`.
+
+### 4.4 General comparisons
+
+A general comparison is true if **any** pair of items compares as true.
+
+- `c = '0.2'` and `c != '0.2'` are both true, while `not(c = '0.2')` is false.
+- With an empty side, both `=` and `!=` are false.
+
+The type of each pair decides how it is compared:
+
+| Pair | Compared as | Example |
+|---|---|---|
+| Untyped and untyped | String | `1.0` and `1.00` are different |
+| Untyped and string | String | ` 5 ` is not equal to `'5'` |
+| Untyped and number | Double | ` 5 ` equals `5` |
+| Untyped and boolean | Boolean | `true` and `1` equal `true()` |
+
+- A failed conversion is an error: `e = 0` and `'yes'` against `true()` give
+  `FORG0001`.
+- Strings compare by code point. BR-29 and BR-30 compare two date strings with
+  `>=` this way. It works because format 102 is `YYYYMMDD`.
+- If one pair is true and another would raise an error, the order of evaluation
+  decides. **Decision:** evaluate left to right and stop at the first true pair.
+
+### 4.5 Value comparisons
+
+- Each side must be empty or one item. Two items are an error.
+- An empty side gives an empty result, so the test is false.
+- Untyped values are treated as **strings**, unlike in a general comparison:
+  `b eq 119.1` is an error, and `b eq '119.1'` is true.
+
+### 4.6 Numeric types and promotion
+
+| Operation | Result type |
+|---|---|
+| Untyped with a number in arithmetic | Double |
+| Decimal with integer | Decimal |
+| Decimal with double | Double |
+| Integer `div` integer | Decimal |
+| `sum` of untyped values | Double |
+| `sum` of decimals | Decimal |
+| `count`, `string-length` | Integer |
+| `round`, `abs` | Same type; untyped becomes double |
+
+- `sum(c)` is 0.30000000000000004, and `sum(c/xs:decimal(.))` is 0.3.
+- `round` sends halves upwards: 2.5 gives 3, and -2.5 gives -2.
+- `1 div 0` is the error `FOAR0001`. `1e0 div 0` is infinity.
+- `NaN` is not equal to itself.
+- **Decimal division** in Saxon keeps at least 18 fractional digits, rounded:
+  `100 div 3` gives 18 threes after the point. Longer exact inputs keep their
+  digits. **Decision:** reproduce this, because the standard leaves it open.
+
+### 4.7 Double to decimal
+
+`xs:decimal(xs:double(119.1))` gives exactly
+`119.099999999999994315658113919198513031005859375`. The cast keeps the exact
+binary value and does **not** round to 119.1. As a result:
+
+- `xs:decimal(xs:double(119.1)) = 119.1` is false.
+- Yet `xs:decimal('119.1')` compared with the double 119.1 is equal, because
+  that comparison converts to double.
+
+The decimal type must hold 48 or more significant digits. A type limited to
+28 digits is ruled out. Conversion from text to double must round correctly.
+
+### 4.8 Reverse axes and predicates
+
+- The package uses `..` and one `ancestor::ram:SellerTradeParty` inside `not()`.
+- `[1]` after a step counts per parent. `(path)[1]` counts over the whole
+  result. `.//c[1]` can return several nodes, `(.//c)[1]` at most one. Both
+  forms occur in the rules.
+- On a reverse axis, positions count away from the context node, so
+  `ancestor::*[1]` is the parent. A parenthesised path counts in document order,
+  so `(ancestor::*)[1]` is the root element.
+- A predicate with a numeric value is a position test. Any other value uses its
+  effective boolean value. **Decision:** only a literal number is accepted as a
+  position. A predicate that could be numeric in another way is unsupported.
+- `//x[1]` means `/descendant-or-self::node()/child::x[1]` and must not be
+  simplified to `descendant::x[1]`.
+
+### 4.9 Dynamic errors
+
+- A dynamic error makes that one check a gap with the error code. Other checks
+  continue. Saxon stops the whole run instead.
+- `and` and `or` may be evaluated in either order by the standard.
+  **Decision:** left to right, stopping early, the same on every run.
+- An error in a rule context gives an undecided placement.
+- After a successful XSD stage, amounts and rates are valid decimals, so most
+  conversion errors cannot occur. Still possible are two items where one is
+  expected, an absent value in `cast as xs:boolean`, and a sequence used as a
+  test.
+
+| Case | Code |
+|---|---|
+| Too many items, or an empty cast | `XPTY0004` |
+| Text that cannot be converted | `FORG0001` |
+| Undefined effective boolean value | `FORG0006` |
+| Division of an integer or decimal by zero | `FOAR0001` |
+| `tokenize` pattern that matches an empty string | `FORX0003` |
+
+### 4.10 Other functions
+
+- `string-length` and `substring` count Unicode characters, not bytes.
+- `normalize-space` handles only space, tab, CR and LF. A no-break space stays.
+- `upper-case` uses the full Unicode mapping: `straße` becomes `STRASSE`.
+
+## 5. Regular expressions
+
+### 5.1 What is used
+
+Verified. **The XSDs contain no `pattern` facet at all.** Regular expressions
+occur only in XPath:
+
+| Where | Pattern | Profiles |
+|---|---|---|
+| `tokenize` | `\s` | BASIC WL, BASIC, EN 16931 |
+| `matches`, CII-DT-097 | Date `YYYYMMDD` with surrounding whitespace | EXTENDED |
+| `matches`, BR-FXEXT-CII-DT-097a | Date and time `YYYYMMDDhhmm` with surrounding whitespace | EXTENDED |
+
+They need only literals, `^`, `$`, groups, alternatives, simple classes with
+ranges, `\s`, `\d`, `{n}` and `*`.
+
+### 5.2 Two dialects
+
+| Point | XSD `pattern` facet | XPath `matches()` |
+|---|---|---|
+| Anchoring | Always the whole value | Anywhere, unless anchored |
+| `^` and `$` | Ordinary characters | Start and end of the text |
+| Lazy quantifiers, back-references | No | Yes |
+
+### 5.3 Differences from the Rust `regex` crate
+
+| Point | XPath and XSD | Rust `regex` | Handling |
+|---|---|---|---|
+| `\s` | Space, tab, CR, LF only | Unicode white space, including no-break space | Translate to an explicit class |
+| `\d` | Any Unicode decimal digit | The same | Translate to `\p{Nd}`; do not narrow to ASCII |
+| `\w` | Everything except punctuation, separators and others | A different set | Unsupported for now |
+| `\i`, `\c` | XML name characters | Not available | Unsupported for now |
+| Class subtraction | `[a-z-[aeiou]]` | Other syntax | Unsupported for now |
+| `\p{IsGreek}` | Unicode block | Script names | Unsupported for now |
+| `(?i)`, `\b`, `&&`, `[[:alpha:]]` | Not valid | Accepted | Reject |
+| Back-references | XPath allows them | Not available | Unsupported |
+
+Verified with Saxon: a no-break space does not match `\s`, Arabic digits do
+match `\d`, and `$` does not match before a final line feed. The Rust column is
+general knowledge of the crate and must be confirmed by tests.
+
+**Decision:** a small parser for this dialect builds its own syntax tree, then
+writes a Rust pattern from it. Source patterns are never passed to `regex`
+directly. `^` and `$` become `\A` and `\z`. Anything not listed in 5.1 is
+unsupported by name.
+
+## 6. XSD inventory
+
+### 6.1 Constructs
+
+Verified.
+
+| Construct | MINIMUM | BASIC WL | BASIC | EN 16931 | EXTENDED |
+|---|---|---|---|---|---|
+| `element` | 32 | 97 | 118 | 160 | 280 |
+| `complexType` (without a name) | 22 (1) | 43 (2) | 52 (2) | 63 (3) | 85 (3) |
+| `sequence` | 13 | 26 | 34 | 41 | 54 |
+| `choice`, one branch each | 1 | 2 | 2 | 3 | 3 |
+| `simpleContent` with `extension` | 7 | 15 | 16 | 19 | 28 |
+| `simpleType` with `restriction` | 3 | 9 | 9 | 10 | 16 |
+| `attribute` | 3 | 4 | 5 | 10 | 12 |
+| `maxOccurs="unbounded"` | 0 | 7 | 9 | 12 | 33 |
+| `maxOccurs="2"` | 2 | 2 | 2 | 2 | 3 |
+| `import` | 5 | 5 | 5 | 5 | 5 |
+
+- The only global element is `CrossIndustryInvoice`.
+- Occurrence limits are set on elements only, never on groups.
+- Not used: `include`, `redefine`, `all`, `any`, `anyAttribute`, `group`,
+  `attributeGroup`, `list`, `union`, `complexContent`, `mixed`, `abstract`,
+  `nillable`, `ref`, `fixed`, substitution groups, identity constraints and
+  annotations.
+
+### 6.2 Facets
+
+**Verified: there are no facets in any of the five profiles.** None of the twelve
+kinds occurs: `enumeration`, `pattern`, `length`, `minLength`, `maxLength`,
+`whiteSpace`, `totalDigits`, `fractionDigits` and the four bounds.
+
+- Every `restriction` is empty. It renames `xs:token`, or `xs:string` once in
+  each profile from BASIC WL upwards.
+- Code values, decimal places and lengths are checked only by Schematron.
+- **Decision:** facets are unsupported in the first version and make a profile
+  `Partial`. The separate CII D22B folder uses some, but no profile refers to it.
+
+### 6.3 Built-in types
+
+| Type | Profiles | White space | Accepted text |
+|---|---|---|---|
+| `xs:token` | All | Collapse | Anything |
+| `xs:string` | All | Preserve | Anything |
+| `xs:decimal` | All | Collapse | See 6.4 |
+| `xs:boolean` | From BASIC WL | Collapse | `true`, `false`, `1`, `0` |
+| `xs:base64Binary` | EN 16931, EXTENDED | Collapse | Valid groups and padding |
+
+### 6.4 Lexical rules
+
+Verified by changing one value in an official example. Xerces and libxml2 agree
+on every row except the one marked.
+
+| Type | Accepted | Rejected |
+|---|---|---|
+| Decimal | `5.`, `.5`, `+5`, `005`, `-0`, spaces and line feeds around it, CDATA, a comment inside the number | empty, `.`, `1e3`, `INF`, `NaN`, `5,5`, no-break space, Arabic digits, a child element |
+| Decimal with 40 digits | Accepted by Xerces, **rejected by libxml2** | |
+| Boolean | `1`, ` true ` | `TRUE`, empty |
+| Base64 | Empty, spaces and line feeds inside | Wrong character, wrong padding, unused bits that are not zero |
+
+- White space means only space, tab, CR and LF. A general trim function that
+  removes Unicode white space is wrong.
+- Decimal text is checked as text. It must not pass through a floating-point
+  type. Xerces is right on the 40-digit value, because XSD sets no upper limit.
+- The text of an element is the joined text around comments and CDATA.
+
+**Schematron sees the original text, not the XSD value.** Two official results
+show why this matters:
+
+- A type code ` 380 ` is valid XSD but fails the code-list rule.
+- An indicator of `1` or ` true ` is valid XSD but is reported as not allowed,
+  because those rules compare with the text `true` and `false`.
+
+### 6.5 Attributes and instance features
+
+| Case | Required result |
+|---|---|
+| Undeclared attribute, foreign attribute, `xml:lang` | Violation |
+| Missing required attribute | Violation |
+| `xsi:schemaLocation`, `xsi:noNamespaceSchemaLocation` | Accepted, never followed |
+| Any other name in the `xsi` namespace | Violation |
+| `xsi:nil` on these schemas, even `false` | Violation |
+| `xsi:type` | Valid in the standard if it fits. **Decision:** a gap in the first version |
+| Text in an element that allows only elements | Violation, except white space |
+| Comments and processing instructions | Ignored |
+
+EXTENDED declares one attribute default, `listID`. **The default must not be
+added to the document**, because the official Schematron run does not see it.
+
+### 6.6 Namespaces and dependencies
+
+Verified. The graph is the same in all five profiles, with no unresolved name
+and no reference without an import:
+
+```text
+CrossIndustryInvoice  -> QualifiedDataType, UnqualifiedDataType,
+                         ReusableAggregateBusinessInformationEntity
+ReusableAggregate...  -> QualifiedDataType, UnqualifiedDataType
+QualifiedDataType     -> (none)
+UnqualifiedDataType   -> (none)
+```
+
+- All four use `elementFormDefault="qualified"`. Attributes are unqualified.
+- `schemaLocation` is a plain file name in the same folder. Anything that
+  leaves the resource group, or is a URL, is refused.
+- Prefixes in `type` and `base` are resolved with the namespaces in scope in
+  the schema file. Invoice prefixes are irrelevant.
+
+### 6.7 Content models
+
+Children are matched by namespace and name against `sequence` in order. Each
+position has one possible element, so no backtracking is needed. **Decision:** an
+ambiguous model is unsupported.
+
+## 7. Code lists
+
+Verified. Form: `codedb/cl[@id]/enumeration[@value]`.
+
+| Profile | Lists | Values |
+|---|---|---|
+| MINIMUM | 8 | 1,095 |
+| BASIC WL | 21 | 2,218 |
+| BASIC | 25 | 4,820 |
+| EN 16931 | 33 | 5,835 |
+| EXTENDED | 53 | 8,491 |
+
+- List numbers are local to a file. Every list is used, and none is missing.
+- Comparison is exact text, with no trimming and no case change.
+- An index may speed this up, but must give the same result as the expression.
+
+## 8. Comparison oracles
+
+Used only in development and private tests, never at runtime.
+
+| Oracle | For | Note |
+|---|---|---|
+| Saxon-HE 12.9 with the packaged XSLT | Schematron results, fired rules | The tests in each `.sch` and its XSLT are identical apart from white space |
+| Saxon-HE 12.9 alone | XPath probes | Uses XPath 2.0 mode |
+| Xerces in OpenJDK | XSD, main | |
+| libxml2 | XSD, second opinion | Limits the length of decimals |
+
+Known differences, by decision:
+
+1. StrictInvoice does not run Schematron after an XSD failure. The oracle does.
+   Compare Schematron results only on schema-valid invoices.
+2. StrictInvoice turns a dynamic error into one gap. Saxon stops.
+
+All 57 Factur-X examples pass their XSD and have no error-level failure. X10 and
+X15 each raise the warning BR-FXEXT-E-08rev.
