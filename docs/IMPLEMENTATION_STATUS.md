@@ -155,7 +155,8 @@ standard, or names a limit. Many evaluations share one budget of steps.
 
 ### Tests in the repository
 
-18 more tests cover the rows of VALIDATION_REQUIREMENTS.md, sections 4 and 5.
+18 more tests cover the rows of VALIDATION_REQUIREMENTS.md, sections 4 and 5, and
+3 check the limit of items and the steps that `tokenize` pays for its tokens.
 One of them repeats 1,000 generated amount calculations with results recorded
 from Saxon, in `tests/amounts.tsv`.
 

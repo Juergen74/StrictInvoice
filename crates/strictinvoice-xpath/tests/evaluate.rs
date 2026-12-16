@@ -443,11 +443,6 @@ fn limits_stop_an_evaluation() {
     assert_eq!(limited(&long, u64::MAX), "digits of a number");
     let product = format!("{0} * {0}", &digits[..1500]);
     assert_eq!(limited(&product, u64::MAX), "digits of a number");
-    let doubling = "for $a in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), $b in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), \
-        $c in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), $d in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), \
-        $e in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10), $f in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10) \
-        return (1, 2, 3)";
-    assert_eq!(limited(doubling, u64::MAX), "items in a sequence");
 }
 
 /// The deepest accepted expression needs little enough stack.

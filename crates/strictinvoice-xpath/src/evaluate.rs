@@ -54,10 +54,19 @@ impl Budget {
 }
 
 pub(crate) fn evaluate<'a>(expr: &'a Expr, context: &DynamicContext<'a>) -> Result<Value<'a>> {
+    evaluate_within(expr, context, MAX_ITEMS)
+}
+
+fn evaluate_within<'a>(
+    expr: &'a Expr,
+    context: &DynamicContext<'a>,
+    max_items: usize,
+) -> Result<Value<'a>> {
     let mut evaluator = Evaluator {
         variables: context.variables.iter().map(Cow::Borrowed).collect(),
         documents: context.documents,
         budget: context.budget,
+        max_items,
     };
     let items = evaluator.expr(expr, context.node.map(Item::Node).as_ref())?;
     Ok(Value { items })
@@ -67,7 +76,11 @@ struct Evaluator<'a> {
     variables: Vec<Cow<'a, Value<'a>>>,
     documents: &'a BTreeMap<String, Document<'a>>,
     budget: &'a Budget,
+    /// Items of one sequence. Tests use a smaller value.
+    max_items: usize,
 }
+
+const ITEMS: &str = "items in a sequence";
 
 type Focus<'f, 'a> = Option<&'f Item<'a>>;
 
@@ -90,7 +103,7 @@ impl<'a> Evaluator<'a> {
                 let mut items = Vec::new();
                 for member in members {
                     let more = self.expr(member, focus)?;
-                    append(&mut items, more)?;
+                    self.append(&mut items, more)?;
                 }
                 return Ok(items);
             }
@@ -127,6 +140,30 @@ impl<'a> Evaluator<'a> {
             Expr::Path(start, steps) => return self.path(*start, steps, focus),
         };
         Ok(vec![item])
+    }
+
+    /// Every sequence that can be longer than its parts is built here or with
+    /// `push`. The limit is checked before the items are added.
+    fn append(&self, items: &mut Vec<Item<'a>>, more: Vec<Item<'a>>) -> Result<()> {
+        if items.len() + more.len() > self.max_items {
+            return Err(EvaluationError::LimitReached(ITEMS));
+        }
+        if items.is_empty() {
+            *items = more;
+        } else {
+            items.extend(more);
+        }
+        Ok(())
+    }
+
+    /// Adds a string. The work is paid before the text is copied.
+    fn push(&self, items: &mut Vec<Item<'a>>, text: &str) -> Result<()> {
+        if items.len() >= self.max_items {
+            return Err(EvaluationError::LimitReached(ITEMS));
+        }
+        self.budget.spend(1 + text.len())?;
+        items.push(Item::String(text.to_owned().into()));
+        Ok(())
     }
 
     fn condition(&mut self, expr: &'a Expr, focus: Focus<'_, 'a>) -> Result<bool> {
@@ -249,7 +286,8 @@ impl<'a> Evaluator<'a> {
         let Some((value, values)) = values.split_first() else {
             return Ok(match binder {
                 Binder::For => {
-                    append(results, self.expr(body, focus)?)?;
+                    let items = self.expr(body, focus)?;
+                    self.append(results, items)?;
                     false
                 }
                 Binder::Some => self.condition(body, focus)?,
@@ -319,7 +357,7 @@ impl<'a> Evaluator<'a> {
                     }
                     Step::Expr(expr) => self.expr(expr, Some(item))?,
                 };
-                append(&mut next, found)?;
+                self.append(&mut next, found)?;
             }
             // The result of one forward step is in order already.
             let ordered = match step {
@@ -420,8 +458,14 @@ impl<'a> Evaluator<'a> {
                     }
                 };
                 let words = text.split([' ', '\t', '\r', '\n']);
-                let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
-                Item::String(words.join(" ").into())
+                let mut normal = String::new();
+                for word in words.filter(|word| !word.is_empty()) {
+                    if !normal.is_empty() {
+                        normal.push(' ');
+                    }
+                    normal.push_str(word);
+                }
+                Item::String(normal.into())
             }
             (Function::Not, [condition]) => Item::Boolean(!self.condition(condition, focus)?),
             (Function::Number, [value]) => {
@@ -476,10 +520,11 @@ impl<'a> Evaluator<'a> {
                 if text.is_empty() {
                     return Ok(Vec::new());
                 }
-                let tokens = pattern.split(&text);
-                return Ok(tokens
-                    .map(|token| Item::String(token.to_owned().into()))
-                    .collect());
+                let mut tokens = Vec::new();
+                for token in pattern.split(&text) {
+                    self.push(&mut tokens, token)?;
+                }
+                return Ok(tokens);
             }
             (Function::True, _) => Item::Boolean(true),
             (Function::UpperCase, [text]) => {
@@ -513,18 +558,6 @@ fn no_item() -> EvaluationError {
 /// An argument of `substring`.
 fn rounded(number: Item<'_>) -> Result<f64> {
     Item::Double(number.to_double()?).round().to_double()
-}
-
-fn append<'a>(items: &mut Vec<Item<'a>>, more: Vec<Item<'a>>) -> Result<()> {
-    if items.is_empty() {
-        *items = more;
-    } else {
-        items.extend(more);
-    }
-    if items.len() > MAX_ITEMS {
-        return Err(EvaluationError::LimitReached("items in a sequence"));
-    }
-    Ok(())
 }
 
 /// Nodes without duplicates and in document order, or atomic values as they
@@ -574,5 +607,71 @@ fn accepts(test: &NodeTest, node: &Node<'_, '_>, axis: Axis) -> bool {
             };
             node.kind() == kind && node.name() == Some(name)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Expression, StaticContext};
+
+    /// Evaluates without a node. Returns the number of items, the steps used,
+    /// and the limit that was reached.
+    fn run(source: &str, max_items: usize, steps: u64) -> (Result<usize>, u64) {
+        let context = StaticContext {
+            namespaces: &BTreeMap::new(),
+            variables: &[],
+        };
+        let expression = Expression::compile(source, &context).unwrap();
+        let documents = BTreeMap::new();
+        let budget = Budget::new(steps);
+        let context = DynamicContext {
+            node: None,
+            variables: &[],
+            documents: &documents,
+            budget: &budget,
+        };
+        let result = evaluate_within(&expression.tree, &context, max_items);
+        let count = result.map(|value| value.items.len());
+        (count, steps - budget.remaining())
+    }
+
+    const TOO_MANY: Result<usize> = Err(EvaluationError::LimitReached(ITEMS));
+    const TOO_MUCH: Result<usize> = Err(EvaluationError::LimitReached("evaluation steps"));
+
+    #[test]
+    fn tokenize_stops_at_the_item_limit() {
+        assert_eq!(run(r"tokenize('a b c', '\s')", 3, 1000).0, Ok(3));
+        assert_eq!(run(r"tokenize('a b c d', '\s')", 3, 1000).0, TOO_MANY);
+        // Empty tokens count as well.
+        assert_eq!(run(r"tokenize('    ', '\s')", 3, 1000).0, TOO_MANY);
+
+        // It stops while it reads, and not after the last token: the budget
+        // would not be enough for the tokens behind the limit.
+        let long = format!(r"tokenize('{}', '\s')", "a ".repeat(1000));
+        let (result, steps) = run(&long, 3, 100_000);
+        assert_eq!(result, TOO_MANY);
+        let before = 2 + 2000;
+        assert_eq!(steps, before + 3 * 2);
+    }
+
+    #[test]
+    fn tokenize_pays_for_its_tokens() {
+        // Two expressions and 5 bytes are read. Each token costs 1 and its text.
+        let source = r"tokenize('ab cd', '\s')";
+        assert_eq!(run(source, 10, 1000), (Ok(2), 2 + 5 + 3 + 3));
+        assert_eq!(run(source, 10, 13).0, Ok(2));
+        assert_eq!(run(source, 10, 12).0, TOO_MUCH);
+    }
+
+    #[test]
+    fn other_sequences_stop_at_the_item_limit() {
+        assert_eq!(run("(1, 2, 3)", 3, 1000).0, Ok(3));
+        assert_eq!(run("(1, 2, 3, 4)", 3, 1000).0, TOO_MANY);
+        assert_eq!(run("((1, 2), (3, 4))", 3, 1000).0, TOO_MANY);
+        let product = "for $a in (1, 2), $b in (1, 2) return $a";
+        assert_eq!(run(product, 4, 1000).0, Ok(4));
+        assert_eq!(run(product, 3, 1000).0, TOO_MANY);
+        assert_eq!(run("count((1, 2, 3, 4))", 3, 1000).0, TOO_MANY);
     }
 }
