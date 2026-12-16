@@ -1,7 +1,6 @@
 # StrictInvoice architecture
 
-**Status:** proposal of 2026-12-16, refined after the architecture review. No
-code exists. Companion documents: [API_DESIGN.md](API_DESIGN.md),
+**Status:** proposal of 2026-12-16, after two reviews. No code exists. Companion documents: [API_DESIGN.md](API_DESIGN.md),
 [VALIDATION_REQUIREMENTS.md](VALIDATION_REQUIREMENTS.md),
 [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) and
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
@@ -34,9 +33,9 @@ packages (section 11).
 |---|---|
 | `strictinvoice-xml` | Parser adapter, node model, namespaces, positions, document order, limits and the shared work budget |
 | `strictinvoice-xpath` | Lexer, parser, syntax tree, static checks, typed evaluator, regular expression translation |
-| `strictinvoice-rules` | Two separate modules: `schematron` and `xsd`. Each compiles and runs its own language |
-| `strictinvoice-package` | ZIP or folder input, archive safety, resource discovery, versions, hashes |
-| `strictinvoice` | The only public crate: profiles, orchestration, accounting, report types |
+| `strictinvoice-rules` | Two separate modules: `schematron` and `xsd`. Each compiles and runs its own language, from bytes it is given |
+| `strictinvoice-package` | ZIP or folder input, archive safety, resource discovery, versions, hashes. It never compiles |
+| `strictinvoice` | The only public crate: orchestrates loading, compilation and validation; profiles and report types |
 
 Compilation and evaluation of one language share a syntax tree, so they are
 modules in one crate. Inside `strictinvoice-rules`, `schematron` and `xsd` do
@@ -101,20 +100,55 @@ No external type appears in a signature of another workspace crate.
 3. CI runs both, with formatting, Clippy and tests. Each check gets a test that
    adds a forbidden edge and expects a failure.
 
-## 5. Package loading
+## 5. Lifecycle: loading, compilation, validation
 
-1. Check the archive before reading entries: size, count, depth, names, links,
-   encryption, duplicate names, declared and actual expanded size.
-2. Read only the needed files into memory, about 2 MB for ZUGFeRD 2.5.2.
-   Nothing is written to disk. An already extracted folder is also accepted.
-3. Group resources by content: a Schematron root, the code list it names, and
-   one XSD root whose imports all resolve in the same folder.
-4. Compile every group on its own (section 6).
-5. Record versions and hashes (section 9).
+Three crates take part, and each step has one owner. `strictinvoice-package`
+and `strictinvoice-rules` never call each other: only the facade sees both.
 
-The compiled XSLT files in the package are ignored. Loading fails as a whole
-only if the archive is unsafe or unreadable, a load limit is reached, or no
-resource group is found.
+```text
+ ZIP or folder
+      |
+      v
+ [package]  open and check the archive        -> LoadError if unsafe
+ [package]  discover, read, hash resources    -> PackageContents
+      |
+      v
+ [facade]   for each resource group:
+ [rules]       compile XSD                    -> schema or problems
+ [rules]       compile Schematron             -> rules or problems
+ [facade]      build one profile entry        -> Ready, Partial, Unavailable
+      |
+      v
+ StrictInvoice  (immutable, reusable)
+      |
+      v   validate(xml, profile)
+ [xml]      parse the invoice
+ [rules]    run XSD, then Schematron if XSD succeeded
+ [facade]   combine the stages into the report
+```
+
+| Step | Owner | Does | Does not |
+|---|---|---|---|
+| Open | `package` | Checks size, count, depth, names, links, encryption, duplicates and real expanded size | Write to disk |
+| Discover | `package` | Finds resource groups, reads their files into memory, records versions and hashes | Interpret rules, XPath or schema components |
+| Compile | `rules` | Turns the bytes of one group into a compiled schema and rule set, with a list of problems | Open files or know about ZIPs |
+| Assemble | `strictinvoice` | Calls `rules` for each group, reads the guideline identifiers, sets the availability | Parse rule languages |
+| Validate | `strictinvoice` | Runs the stages in order and derives the status | Change the loaded state |
+
+**Discovery.** A resource group is one folder with a Schematron file. `package`
+looks only at the root element and target namespace of each file to give it a
+role: Schematron, code list or XSD. A `.sch` file that is not well-formed still
+makes a group, so that its profile stays visible. A folder without a Schematron
+file, such as the CII D22B one, is listed as unused.
+
+**References between files.** `package` hands over each group as a map from file
+name to bytes. `rules` resolves `schemaLocation` and `document()` against that
+map while compiling. A missing name is therefore a compilation problem of one
+profile, not a package error.
+
+Only the needed files are read, about 2 MB for ZUGFeRD 2.5.2. The compiled XSLT
+files are ignored. Loading fails as a whole only if the archive is unsafe or
+unreadable, a load limit is reached, or no resource group is found.
 
 ## 6. Independent profile compilation
 
@@ -124,12 +158,12 @@ affects another.
 | Availability | Meaning | `validate` |
 |---|---|---|
 | `Ready` | Every schema construct, rule and assertion compiled | Can return any status |
-| `Partial` | Usable, but at least one construct is unsupported or one resource is missing | `Invalid` or `Incomplete`, never `Valid` |
-| `Unavailable` | No XSD root or no Schematron root could be read | Returns an error naming the reason |
+| `Partial` | Usable, but with at least one compilation problem | `Invalid` or `Incomplete`, never `Valid` |
+| `Unavailable` | The group has no readable Schematron root or no readable XSD root | Returns an error naming the reason |
 
 - All three kinds are listed by the loaded validator with their problems.
 - `Partial` blocks `Valid` for **every** invoice, even if the unsupported rule
-  would not have matched. The facade adds a profile-level gap for it.
+  would not have matched. The report then has one profile-level gap (section 8).
 - A missing code list makes the profile `Partial`: assertions using it are
   gaps, and the others still run.
 - If the XSD is only partly supported, its stage can report violations but can
@@ -184,47 +218,103 @@ Warnings are reported and do not change the status.
 
 ## 8. Validation accounting
 
-### Units
+### Four separate categories
 
-A **check instance** is one assertion or report, evaluated for one node by the
-rule that fired for that node in one pattern. A node can be handled once in each
-pattern.
+They answer different questions, use different units and are never added
+together.
+
+| Category | Question | Unit | Found | In the report |
+|---|---|---|---|---|
+| Compilation problem | What in the package is not supported? | Source construct | When loading | No; it belongs to the profile |
+| Profile gap | Is this profile fully usable? | At most one per report | Derived from the problems | Yes |
+| Stage gap | Did this stage run to its end? | At most one per stage | When validating | Yes |
+| Check gap and placement gap | Which check on which node has no answer? | One check, or one node in one pattern | When validating | Yes |
+
+- **No category is converted into another.** A compilation problem does not
+  create check gaps by itself. One appears only when an unsupported assertion
+  belongs to a rule that fires.
+- Only check gaps take part in the check invariant, and only placement gaps in
+  the placement invariant. Profile and stage gaps take part in neither.
+- Each category alone is enough to prevent `Valid`.
+
+| Case | Problem | Profile gap | Stage gap | Check or placement gap |
+|---|---|---|---|---|
+| Unsupported assertion, its rule fires twice | 1 | 1 | 0 | 2 checks |
+| Unsupported assertion, its rule never fires | 1 | 1 | 0 | 0 |
+| Unsupported context | 1 | 1 | 0 | 1 placement for each element that reaches it |
+| Missing code list, one assertion uses it, fires once | 1 | 1 | 0 | 1 check |
+| XSD violations found | 0 | 0 | 1 for Schematron | 0 |
+| Dynamic error in one check | 0 | 0 | 0 | 1 check |
+| Step limit reached during Schematron | 0 | 0 | 1 | The unfinished checks of the current rule |
+
+### Candidate nodes
+
+**The candidates of every pattern are the elements of the invoice.** This was
+verified for all 1,821 context expressions in the five files: 1,818 end in an
+element name, and 3 end in `*`, which selects elements only. None contains a
+kind test, an attribute step at its end, or the document node.
+
+The official transforms walk the document node, elements and attributes, and
+never offer text nodes, comments or processing instructions to a rule. So a context for
+those kinds would never fire in the official run either.
+
+A later package could differ. The compiler therefore works out which node kinds
+a context can select. **A context that can select anything but elements is
+unsupported**, which makes the profile `Partial`. The universe is widened only
+together with an engine change and its tests.
+
+### Placement
+
+For each rule and each element, exactly one of these is recorded. Contexts are
+tested in file order within a pattern.
+
+| Placement | Meaning |
+|---|---|
+| Fired | The context matches, and no earlier rule fired |
+| No match | The context was tested and does not match |
+| Preempted | Not tested, because an earlier rule of the pattern fired |
+| Undecided | This context could not be evaluated, or an earlier one could not |
+| Not reached | A limit stopped the stage before this test |
+
+After an undecided context, the remaining rules of that pattern are undecided
+for that element, because any of them might wrongly fire. This is **one**
+placement gap for the element and pattern, however many rules follow.
+
+A rule that never fires is not applicable. Its placements show why: no match,
+preempted, undecided or not reached.
+
+### Checks
+
+A check instance is one assertion or report of a rule that fired for one
+element.
 
 | Outcome | Meaning |
 |---|---|
 | Passed | The `assert` test is true, or the `report` test is false |
 | Failed | The `assert` test is false, or the `report` test is true |
-| Gap | No reliable answer: unsupported, dynamic error, missing resource or limit |
-
-What does not apply is also counted:
-
-| Record | Meaning |
-|---|---|
-| Not matched | A rule whose context matched no node in this invoice |
-| Shadowed | A node that also matches a later rule, after an earlier one fired in the same pattern |
-| Undecided placement | A node for which an earlier context could not be evaluated, so the firing rule is unknown |
-| Not executed | A whole stage that did not run, with its reason and assertion count |
-
-Undecided placement is a gap. The remaining rules of that pattern are not run
-for that node, because any of them might be wrong.
+| Gap | Unsupported, dynamic error, missing resource, or limit reached |
 
 ### Invariants
 
-The engine checks these on every run. A violation is an internal error gap.
+Checked on every run. A violation is an internal error: it is reported as a
+stage gap and prevents `Valid`.
 
-1. **Source:** assertions and reports counted in the raw file = compiled +
-   unsupported.
-2. **Placement:** for each pattern, candidate nodes = fired + no match +
-   undecided. Candidates are the document node, elements and attributes.
-3. **Checks:** for each fired rule and node, passed + failed + gap = number of
-   assertions and reports in that rule.
-4. **Rules:** every rule is fired at least once, not matched, only shadowed,
-   affected by an undecided placement, or in a stage not executed.
-5. **Valid:** no unsupported item, undecided placement, gap, error-level
-   failure or stage not executed.
+1. **Source** (at loading): assertions and reports counted in the raw file =
+   compiled + unsupported. The same holds for rules and patterns.
+2. **Placement**, for each rule: fired + no match + preempted + undecided + not
+   reached = number of elements.
+3. **Checks**, for each rule: passed + failed + gap = times fired x assertions
+   and reports **in the source** of that rule. Unsupported ones are included.
+4. **Stage:** if the Schematron stage did not run, all placements and checks are
+   zero, and the number of source assertions not executed is recorded. If it ran
+   without a stage gap, nothing is *not reached*.
+5. **Valid** requires: availability `Ready`, XSD and Schematron stages
+   succeeded, and no profile, stage, placement or check gap, and no error-level
+   failure.
 
 The raw count in invariant 1 comes from a separate walk over the XML, not from
-the compiler, so a rule lost in compilation is detected.
+the compiler, so a rule lost in compilation is detected. `Valid` needs `Ready`
+directly, so it does not depend on the profile gap being recorded.
 
 ### Evidence that nothing was skipped
 
@@ -240,8 +330,9 @@ number of assertions in each:
 | E19 Rabatte (EN 16931) | 373 | 97 | 185 | 444 |
 | X19 Warenrechnung (EXTENDED) | 982 | 127 | 306 | 679 |
 
-StrictInvoice must reproduce these numbers. A test also removes a compiled rule
-on purpose and expects invariant 1 to fail.
+StrictInvoice must reproduce these numbers. In E05, 114 elements in 66 patterns
+give 7,524 pairs: 108 fire a rule, and 7,416 match none. A test also removes a
+compiled rule on purpose and expects invariant 1 to fail.
 
 ### XSD accounting
 
@@ -269,7 +360,7 @@ Two versions are separate facts and are never merged:
 | Fingerprint | Covers | Use |
 |---|---|---|
 | Archive SHA-256 | The ZIP bytes; absent for a folder | Identifies the exact download |
-| Resource-set SHA-256 | Sorted list of relative path and SHA-256 of every used file | Same value for a ZIP and its extracted folder |
+| Resource-set SHA-256 | Sorted list of relative path and SHA-256 of every file in a resource group | Same value for a ZIP and its extracted folder |
 | Resource SHA-256 | Each `.sch`, code list and XSD of the profile | Shows which file changed |
 
 Relative paths start at the folder that holds the schema tree, so an extra root

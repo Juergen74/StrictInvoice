@@ -60,21 +60,24 @@ impl StrictInvoice {
     pub fn profile(&self, id: &ProfileId) -> Option<&ProfileInfo>;
 }
 
-#[non_exhaustive]
-pub struct ProfileInfo {
-    pub id: ProfileId,
-    pub aliases: Vec<ProfileId>,
-    pub title: Option<String>,        // as written in the package
-    pub availability: Availability,
-    pub problems: Vec<ProfileProblem>,
-    pub provenance: ProfileProvenance,
+pub struct ProfileInfo { /* private */ }
+
+impl ProfileInfo {
+    pub fn id(&self) -> &ProfileId;
+    pub fn aliases(&self) -> &[ProfileId];
+    pub fn title(&self) -> Option<&str>;         // as written in the package
+    pub fn availability(&self) -> Availability;
+    pub fn problems(&self) -> &[ProfileProblem]; // empty only for Ready
+    pub fn provenance(&self) -> &ProfileProvenance;
 }
 
 #[non_exhaustive]
 pub enum Availability { Ready, Partial, Unavailable }
 ```
 
-A `ProfileProblem` names the feature, file, line and original text.
+A `ProfileProblem` is a compilation problem of the package. It gives the feature,
+file, line and original text. It is not a gap and never appears in a report.
+`availability()` is derived from the problems, so the two cannot disagree.
 
 ## 3. Loading
 
@@ -131,7 +134,7 @@ contradict them. An invoice with schema violations has status `Invalid`,
 `is_complete()` false, and a Schematron stage marked as not executed.
 
 ```rust
-pub struct Stages { pub xml: StageOutcome, pub xsd: StageOutcome, pub schematron: StageOutcome }
+pub struct Stages { /* private; accessors xml(), xsd(), schematron() */ }
 
 #[non_exhaustive]
 pub enum StageOutcome {
@@ -147,7 +150,7 @@ pub enum NotExecutedReason { XmlNotParsed, XsdFailed, XsdIncomplete }
 
 ### Finding
 
-| Field | Content |
+| Accessor | Content |
 |---|---|
 | `kind` | XML, XSD or Schematron |
 | `rule_id` | The package's ID, or a generated one |
@@ -158,44 +161,62 @@ pub enum NotExecutedReason { XmlNotParsed, XsdFailed, XsdIncomplete }
 | `source` | File, line, and original expression or schema component |
 
 A generated rule ID is built from the context and test text, so reordering the
-file does not change it. An unknown `flag` value is treated as an error and
-noted as a profile problem.
+file does not change it. The only known `flag` value is `warning`. Any other
+value is a profile problem, and its findings count as errors.
 
 ### Gap
 
+A gap says **where** an answer is missing and **why**. The two are separate.
+
 ```rust
+impl Gap {
+    pub fn scope(&self) -> &GapScope;
+    pub fn reason(&self) -> &GapReason;
+}
+
+#[non_exhaustive]
+pub enum GapScope {
+    Profile,                   // at most one; the profile is Partial
+    Stage(Stage),              // at most one per stage
+    Placement(PlacementRef),   // pattern, rule where it stopped, element
+    Check(CheckRef),           // rule, assertion, element
+    XsdNode(NodeRef),          // element or attribute the XSD could not decide
+}
+
 #[non_exhaustive]
 pub enum GapReason {
     ProfilePartial,
-    StageNotExecuted(NotExecutedReason),
-    UnsupportedXml { feature: String },
-    UnsupportedXPath { feature: String },
-    UnsupportedSchematron { feature: String },
-    UnsupportedXsd { feature: String },
-    MissingResource { name: String },
-    DynamicError { code: String, detail: String },
-    UndecidedPlacement,
-    LimitReached { limit: LimitKind },
-    Internal { detail: String },
+    NotExecuted(NotExecutedReason),
+    Unsupported(UnsupportedFeature),   // language, feature name, source position
+    MissingResource(ResourceName),
+    DynamicError(DynamicError),        // code and detail
+    LimitReached(LimitKind),
+    Internal(InternalError),
 }
 ```
 
+The categories are defined in [ARCHITECTURE.md](ARCHITECTURE.md), section 8.
+Programs must not add up gaps of different scopes.
+
 ### Accounting
 
-| Field | Content |
-|---|---|
-| `assertions_in_source` | Assertions and reports in the profile |
-| `passed`, `failed`, `gaps` | Check instances |
-| `rules_fired`, `rules_not_matched`, `rules_shadowed` | Rule counts |
-| `undecided_placements` | Nodes without a reliable rule |
-| `assertions_not_executed` | Filled when the stage did not run |
+Schematron numbers. Each group has its own unit.
 
-`rules()` gives the same numbers for each rule. Definitions and invariants are
-in [ARCHITECTURE.md](ARCHITECTURE.md), section 8.
+| Accessor | Unit | Content |
+|---|---|---|
+| `source_assertions` | Assertion or report | Total in the profile |
+| `assertions_not_executed` | Assertion or report | Equal to the total if the stage did not run, otherwise 0 |
+| `checks()` | Check instance | Passed, failed, gap |
+| `placements()` | Rule and element | Fired, no match, preempted, undecided, not reached |
+| `rules()` | One entry per rule | The same checks and placements for that rule |
+| `xsd()` | Element or attribute | Valid, violating, undecided |
+
+`checks().gap` equals the number of gaps with scope `Check`. Profile, stage and
+placement gaps are not part of it.
 
 ### Provenance
 
-| Field | Content |
+| Accessor | Content |
 |---|---|
 | `package_release` | ZUGFeRD release, known with evidence, or unknown |
 | `schema_version` | Factur-X version, known with evidence, or unknown |
@@ -208,13 +229,45 @@ in [ARCHITECTURE.md](ARCHITECTURE.md), section 8.
 ```rust
 #[non_exhaustive]
 pub enum VersionInfo {
+    #[non_exhaustive]
     Known { value: String, evidence: Vec<String> },
+    #[non_exhaustive]
     Unknown { candidates: Vec<String> },
 }
 ```
 
 ## 6. Stability
 
-- Public enums are non-exhaustive, and report structs cannot be built outside.
+**Decision: every public struct has private fields and read-only accessors.**
+
+| Aspect | Public fields with `#[non_exhaustive]` | Private fields with accessors |
+|---|---|---|
+| Add information later | Yes | Yes |
+| Change how it is stored | No, the type is fixed | Yes |
+| Compute a value on request | No | Yes |
+| Keep related values consistent | No, a caller can change its own copy | Yes |
+| Cost | None | Short accessor methods |
+
+Consistency decides it. Status, completeness, availability and the accounting
+totals depend on other values, and a caller must not be able to hold a report
+that contradicts itself. Pattern matching on struct fields is lost, which
+matters little for output types.
+
+This differs from StrictPDF 1.0, whose report structs have public fields with
+`#[non_exhaustive]`. It does not need to change for this.
+
+To keep it simple:
+
+- Accessors return references, slices or small copied values. There are no
+  getter traits, builders or setters on output types.
+- Enums stay public and `#[non_exhaustive]`, so callers can match on them. Data
+  that may grow sits in a struct with accessors, not in named variant fields.
+  `VersionInfo` variants are marked `#[non_exhaustive]` as well.
+- `Limits` is an input. It also has private fields: start from
+  `Limits::default()` and change one value with a method such as
+  `with_max_xml_bytes(n)`.
+
+Further rules:
+
 - `Display` text may change. Programs use types, IDs and reasons.
 - Order of findings is fixed: stage, then document order, then rule order.

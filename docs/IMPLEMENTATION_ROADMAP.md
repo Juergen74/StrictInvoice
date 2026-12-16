@@ -64,16 +64,20 @@ actually done is recorded only in
 ### M6. Schematron
 
 - **Layer:** `strictinvoice-rules`, module `schematron`. **Needs:** M4.
-- **Scope:** compilation, rule placement, code lists, generated IDs, guideline
-  identifiers, accounting.
+- **Scope:** compilation, node kinds of contexts, rule placement, code lists,
+  generated IDs, guideline identifiers, accounting.
+- **Excludes:** opening packages. Input is a map from file name to bytes.
 - **Done when:** for EN 16931, fired rules, failures and check counts equal the
-  oracle. All five accounting invariants are tested, each with a deliberate
-  fault that breaks it.
+  oracle. Each accounting invariant is tested with a deliberate fault that
+  breaks it, and each row of the gap table in ARCHITECTURE.md, section 8, has a
+  test. A context that selects an attribute, text or comment is refused.
 
 ### M7. Package loader
 
 - **Layer:** `strictinvoice-package`. **Needs:** M2.
-- **Scope:** archive checks, discovery, versions, the three fingerprints.
+- **Scope:** archive checks, discovery of resource groups, versions, the three
+  fingerprints.
+- **Excludes:** compiling or interpreting rules and schemas.
 - **Done when:** hostile archives are refused. A renamed ZIP, an extra root
   folder and an extracted folder give the same resource-set hash. Missing or
   conflicting version evidence gives *unknown*.
@@ -81,12 +85,14 @@ actually done is recorded only in
 ### M8. Public API with EN 16931
 
 - **Layer:** `strictinvoice`. **Needs:** M5, M6, M7.
-- **Scope:** profiles, stages, report, provenance.
+- **Scope:** orchestration of loading, compilation and validation; profiles,
+  stages, report, provenance.
 - **Done when:** results match the oracles end to end for valid and generated
   invalid invoices. Tests show that:
   - a package with an extra, unknown profile works without a code change;
   - one broken profile leaves the others `Ready`;
-  - a `Partial` profile never returns `Valid`;
+  - a `Partial` profile never returns `Valid`, even if the unsupported rule does
+    not match the invoice;
   - an XSD failure gives `Invalid`, not complete, Schematron not executed.
 
 ### M9. All five profiles

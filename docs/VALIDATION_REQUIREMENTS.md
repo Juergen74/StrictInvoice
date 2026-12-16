@@ -37,6 +37,7 @@ Required behaviour:
   pattern in EN 16931 has 308 rules, and 31 groups of them share a path.
 - A node matches a context if the context, evaluated as an XSLT match pattern,
   selects it.
+- **Contexts select elements only** (section 2.1).
 - `let` values are `.` or one attribute. They are in scope for later
   assertions of the same rule.
 - An `assert` fails when its test is false. A `report` fails when its test is
@@ -44,6 +45,34 @@ Required behaviour:
 - `document()` takes one literal file name. It is resolved when the rules are
   compiled, only inside the loaded package.
 - Any other element, attribute or query binding is reported as unsupported.
+
+### 2.1 Node kinds selected by contexts
+
+Verified for every `context` in the five files, by parsing each one and looking
+at its last step.
+
+| Profile | Contexts | Last step is an element name | Last step is `*` | Any other kind |
+|---|---|---|---|---|
+| MINIMUM | 39 | 39 | 0 | 0 |
+| BASIC WL | 179 | 179 | 0 | 0 |
+| BASIC | 248 | 247 | 1 | 0 |
+| EN 16931 | 373 | 372 | 1 | 0 |
+| EXTENDED | 982 | 981 | 1 | 0 |
+| Total | 1,821 | 1,818 | 3 | 0 |
+
+- Every context is one absolute path that starts with `/` or `//`. There is no
+  union, `@` step, `text()`, `node()`, `comment()` or
+  `processing-instruction()` outside a predicate, and no kind test inside one.
+- On these axes a name or `*` selects elements only.
+- The three `*` contexts are the empty-element rule, PEPPOL-EN16931-R008.
+- Attributes are tested from their element, for example `test="@schemeID"`, and
+  never by a context of their own.
+- In all five shipped transforms, rules are offered the document node, elements
+  and attributes. Text nodes, comments and processing instructions are never
+  visited.
+
+**Decision:** the candidate nodes are the elements of the invoice. A context
+that can select another kind is unsupported.
 
 ## 3. XPath features
 

@@ -8,7 +8,7 @@ Last updated: 2026-12-16.
 | Work | Result |
 |---|---|
 | Requirements investigation of ZUGFeRD 2.5.2 | Recorded in [VALIDATION_REQUIREMENTS.md](VALIDATION_REQUIREMENTS.md) |
-| Architecture and API proposal, refined after review | [ARCHITECTURE.md](ARCHITECTURE.md), [API_DESIGN.md](API_DESIGN.md), [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) |
+| Architecture and API proposal, refined after two reviews | [ARCHITECTURE.md](ARCHITECTURE.md), [API_DESIGN.md](API_DESIGN.md), [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) |
 
 The measurements were made with temporary scripts that are not part of the
 project.
