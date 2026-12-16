@@ -16,15 +16,16 @@ repository.
 
 ## Implementation
 
-There is **no validator**. `strictinvoice-xml` can read XML. The other four
-library crates contain no code, only their names, purposes and documented
+There is **no validator**. `strictinvoice-xml` can read XML, and
+`strictinvoice-xpath` can compile expressions but not evaluate them. The other
+three library crates contain no code, only their names, purposes and documented
 dependencies.
 
 | Area | Status |
 |---|---|
 | Workspace and tooling (M1) | Implemented |
-| XML core (M2) | Implemented, awaiting review |
-| XPath compilation (M3) | Not yet implemented |
+| XML core (M2) | Implemented |
+| XPath compilation (M3) | Implemented, awaiting review |
 | XPath evaluation (M4) | Not yet implemented |
 | XSD (M5) | Not yet implemented |
 | Schematron (M6) | Not yet implemented |
@@ -107,3 +108,42 @@ Made once with temporary programs that are not part of the repository:
 - Encodings other than UTF-8, and XML 1.1.
 - A repeatable comparison with Xerces on official files. `oracle-compare` may
   use only the public crate, which has no API yet.
+
+## M3 in detail
+
+`strictinvoice-xpath` turns the text of an expression into a syntax tree. It
+checks functions and their argument counts, variables in scope, namespace
+prefixes, predicates that could be positions, and literal arguments of
+`document`, `matches` and `tokenize`. Regular expressions are translated for the
+`regex` crate. Errors have a byte offset and are one of three kinds: invalid,
+unsupported by name, and limit reached.
+
+**All 5,153 expressions of the official package compile.**
+
+### Tests in the repository
+
+17 tests use expressions written for this project. They cover precedence, paths,
+predicates, scope, the refusal of each unused construct by name and position,
+the exact limits, and the translated regular expressions. One test damages an
+expression in several thousand ways and expects a result without a panic.
+
+`official_expressions` compiles the official expressions. It needs the variable
+`STRICTINVOICE_ZUGFERD_FOLDER`, the path of the extracted package, because this
+crate must not read ZIP files. Without it, it prints SKIPPED, as in CI.
+
+### Comparison with Saxon
+
+Made once with temporary programs that are not part of the repository:
+
+- The 5,153 expressions are 1,472 different ones, counting the variables in
+  scope. Written out with all grouping, each is read by Saxon exactly like the
+  original.
+- 300,000 randomly damaged expressions: whatever is accepted here is accepted by
+  Saxon, apart from type errors that Saxon reports early.
+- 300,000 random regular expressions with 15 texts each: the same matches, apart
+  from 27 patterns with `*^`, such as `a*^`, where Saxon misses an empty match.
+
+### Not covered
+
+- Evaluation (M4), and the node kinds that a rule context can select (M6).
+- A repeatable comparison with Saxon in the repository.
