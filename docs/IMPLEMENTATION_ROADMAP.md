@@ -1,6 +1,6 @@
 # StrictInvoice implementation roadmap
 
-**Status:** of 2026-12-17. M1 to M12 are approved; each later milestone needs its own
+**Status:** of 2026-12-17. M1 to M13 are approved; each later milestone needs its own
 approval. What is actually done is recorded only in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
@@ -119,8 +119,8 @@ approval. What is actually done is recorded only in
 
 ## XRechnung milestones
 
-**Status:** the plan was reviewed and M12 approved on 2026-12-17. M13 to M17
-each still need their own approval. The owner decided on
+**Status:** the plan was reviewed, and M12 and M13 approved, on 2026-12-17. M14
+to M17 each still need their own approval. The owner decided on
 2026-12-17 to add XRechnung for CII as a validation target. The decisions on
 the M11 report, in [XRECHNUNG_REVIEW.md](XRECHNUNG_REVIEW.md), section 9, apply
 to all of these milestones.

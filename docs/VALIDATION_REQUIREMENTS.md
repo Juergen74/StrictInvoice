@@ -361,6 +361,9 @@ kinds occurs: `enumeration`, `pattern`, `length`, `minLength`, `maxLength`,
 - Code values, decimal places and lengths are checked only by Schematron.
 - **Decision:** facets are unsupported in the first version and make a profile
   `Partial`. The separate CII D22B folder uses some, but no profile refers to it.
+- Since M13, `minLength` and `maxLength` are supported on `xs:token` and
+  `xs:string`, for the XRechnung schema (section 6.8). Every other facet, and
+  these two on any other type, are still unsupported by name.
 
 ### 6.3 Built-in types
 
@@ -443,6 +446,84 @@ element that fits nowhere behind that place is unexpected, and its inside is
 undecided. Xerces reports only the first structural error of each parent, so it
 confirms which parents are wrong, but not every child.
 
+### 6.8 CII D16B for XRechnung (M13)
+
+The KoSIT configuration of 2026-08-31 checks CII invoices against the four D16B
+files in `resources/cii/16b/xsd`. Before M13 the compiler refused `version` in
+all four; without it, 115 problems remained. Counted in those files:
+
+| Construct | Count | Since M13 |
+|---|---|---|
+| `version` on `xs:schema` | 4 | Accepted as information |
+| `fixed` on an attribute of `xs:token` | 51 | Supported |
+| `fixed` on an attribute of a token type of the qualified data types | 36 | Supported |
+| `minLength` and `maxLength` on a restriction of `xs:token` | 3 each | Supported |
+| `xs:anyURI` | 20 attributes | Supported, with an undecided subset |
+| `xs:date`, `xs:dateTime` | 1 element each | Supported |
+
+**Verified: the D16B schema now compiles without problems.** The test
+`official_d16b` compiles the extracted configuration and validates every
+invoice for which KoSIT ran its schema step in the M12 baseline: 56 official
+invoices and 13 altered copies, made in memory as `KositRun.java` makes them.
+All 69 results equal KoSIT's `val-xsd`, the three altered XSD errors included.
+No result is undecided. Without `STRICTINVOICE_KOSIT_FOLDER` the test reports
+SKIPPED; it also needs the extracted test suite, CEN release and ZUGFeRD
+package (`STRICTINVOICE_XRECHNUNG_TESTSUITE_FOLDER`,
+`STRICTINVOICE_CEN_CII_FOLDER`, `STRICTINVOICE_ZUGFERD_FOLDER`).
+
+The lexical rules below were measured with Xerces and libxml2 on a schema
+written for the purpose. They agree on every row unless one is marked.
+
+**`fixed`.** Only on attributes of `xs:token` or `xs:string` types, compared as
+values: a token after collapsing white space, a string exactly.
+
+| Fixed | Accepted | Rejected |
+|---|---|---|
+| Token `6` | `6`, ` 6 `, no attribute | `06`, `7`, empty |
+| String `a b` | `a b`, a tab written literally (the parser makes it a space) | `a  b`, ` a b`, a tab written as `&#9;` |
+
+- `fixed` together with `default`, or a fixed value that does not fit the
+  type, is an invalid schema. `fixed` on an element, or on an attribute of
+  another type, is unsupported by name.
+- A wrong value is reported as `SI-XSD-NOT-FIXED-VALUE`.
+
+**`minLength` and `maxLength`.** Counted in characters after the white space
+rule of the type: ` ab ` is a token of 2 characters, `a  b` one of 3. A string
+keeps its spaces. A restriction may only narrow the bounds of its base. Three
+characters such as `ä€𝄞`, one of them outside the Basic Multilingual Plane, are
+accepted by libxml2 and rejected by Xerces (known difference 8).
+
+**`xs:date` and `xs:dateTime`.**
+
+| Accepted | Rejected |
+|---|---|
+| `2024-01-01`, with `Z`, `+14:00` or `-12:30` | `+14:01`, `+15:00`, `+00:60`, `+1:00` |
+| `-0001-01-01`, `10000-01-01` | `0000`, `-0000`, `01000` as year, a leading `+` |
+| `2024-02-29`, `2000-02-29`, `-0004-02-29` | `2023-02-29`, `1900-02-29`, `-0005-02-29`, `2024-04-31` |
+| `T24:00:00`, `T24:00:00.0`, any number of fraction digits | `T24:00:01`, `T23:59:60`, `T12:00`, `T1:00:00`, `.` with no digit |
+| White space around the value: Xerces accepts, **libxml2 rejects** | Lowercase `t` or `z`, a space for `T`, full-width digits |
+
+- Leap years follow the year as written, also when it is negative.
+- StrictInvoice accepts white space around a date, as XSD 1.0 and Xerces do.
+
+**`xs:anyURI`.** The two oracles escape what a URI may not contain, such as
+spaces and non-ASCII letters, and then disagree on several unusual forms.
+StrictInvoice decides only where they agree. The rules were checked on about
+8,400 generated values with no contradiction, 2,000 of them held back until
+the rules were fixed.
+
+- Valid: the empty value, relative references, `urn:x`, `mailto:a@b`, `a b`,
+  `http://host:8080/path?q#f`, `//host/a`, `http:///`.
+- Invalid: `%` not followed by two hex digits, more than one `#`, a scheme that
+  does not start with a letter or holds other characters than letters, digits,
+  `+`, `-` and `.`, and brackets in a path that has no scheme or follows an
+  authority.
+- **Undecided:** a user (`@`) in the authority, a port that is not one to five
+  digits, brackets in the authority, nothing after the scheme (`http:`), `//`
+  alone, and brackets in a query, a fragment, or after a scheme without `//`.
+- An undecided value is never reported as a violation. Its node counts as
+  undecided with the reason `Value`, so the invoice cannot be `Valid`.
+
 ## 7. Code lists
 
 Verified. Form: `codedb/cl[@id]/enumeration[@value]`.
@@ -489,6 +570,12 @@ Known differences, by decision:
    names, and no official schema does this.
 7. StrictInvoice accepts the name characters of XML 1.0, fifth edition. Xerces
    follows an older edition and refuses some of them.
+8. `minLength` and `maxLength` count characters, as the standard says and
+   libxml2 does. Xerces counts UTF-16 units, so a character outside the Basic
+   Multilingual Plane counts twice there. No D16B length is affected by an
+   official example: the restricted types are unit codes.
+9. White space around an `xs:date` or `xs:dateTime` is accepted, as the
+   standard and Xerces do. libxml2 rejects it.
 
 All 57 Factur-X examples pass their XSD and have no error-level failure. X10 and
 X15 each raise the warning BR-FXEXT-E-08rev.

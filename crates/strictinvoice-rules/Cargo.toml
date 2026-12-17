@@ -21,5 +21,9 @@ harness = false
 name = "official_schemas"
 harness = false
 
+[[test]]
+name = "official_d16b"
+harness = false
+
 [lints]
 workspace = true
