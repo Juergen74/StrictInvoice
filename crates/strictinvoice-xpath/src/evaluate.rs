@@ -49,6 +49,10 @@ pub struct Cache<'a> {
     indexes: RefCell<HashMap<Key<'a>, Option<Rc<Index>>>>,
     /// Regular expressions that were computed, by their text.
     patterns: RefCell<HashMap<String, Rc<Pattern>>>,
+    /// Whether an element passes the conditions of a step of a rule context
+    /// above its last step, for conditions without variables or functions of
+    /// the rules: by the address of the step and the element.
+    pub(crate) conditions: RefCell<HashMap<(usize, usize, usize), bool>>,
     /// Items and index entries kept, which are limited like one sequence.
     size: Cell<usize>,
 }
@@ -65,7 +69,7 @@ impl Cache<'_> {
     }
 
     /// Whether `more` items still fit. Otherwise nothing more is kept.
-    fn reserve(&self, more: usize) -> bool {
+    pub(crate) fn reserve(&self, more: usize) -> bool {
         let size = self.size.get().saturating_add(more);
         let fits = size <= MAX_ITEMS;
         if fits {
@@ -438,8 +442,28 @@ impl<'a> Evaluator<'_, 'a> {
     }
 
     fn condition(&mut self, expr: &'a Expr, focus: Focus<'_, 'a>) -> Result<bool> {
+        // A kept sequence that starts with a node is true without a copy.
+        if let Expr::Shared(part, text) = expr {
+            let items = self.shared(part, text, focus)?;
+            match items.first() {
+                None => return Ok(false),
+                Some(Item::Node(_)) => return Ok(true),
+                Some(_) => {}
+            }
+            self.budget.spend(items.len())?;
+            let items = items.as_ref().clone();
+            return Value { items }.effective_boolean();
+        }
         let items = self.expr(expr, focus)?;
         Value { items }.effective_boolean()
+    }
+
+    /// The number of items, without a copy of a kept sequence.
+    fn count(&mut self, expr: &'a Expr, focus: Focus<'_, 'a>) -> Result<usize> {
+        match expr {
+            Expr::Shared(part, text) => Ok(self.shared(part, text, focus)?.len()),
+            _ => Ok(self.expr(expr, focus)?.len()),
+        }
     }
 
     /// Whether any operand has this value. Stops at the first one.
@@ -806,7 +830,7 @@ impl<'a> Evaluator<'_, 'a> {
                 Item::Boolean(text.contains(&*part))
             }
             (Function::Count, [items]) => {
-                let count = self.expr(items, focus)?.len();
+                let count = self.count(items, focus)?;
                 Item::Integer(BigDecimal::from(count as u64))
             }
             (Function::Decimal, [number]) => {
@@ -821,7 +845,7 @@ impl<'a> Evaluator<'_, 'a> {
                 })?;
                 Item::Node(document.root())
             }
-            (Function::Exists, [items]) => Item::Boolean(!self.expr(items, focus)?.is_empty()),
+            (Function::Exists, [items]) => Item::Boolean(self.count(items, focus)? > 0),
             (Function::False, _) => Item::Boolean(false),
             (Function::Matches(pattern), [text]) => {
                 let text = self.text(text, focus)?;

@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 
 use strictinvoice_xml::{Document, Limits, Name, Node, NodeKind};
 use strictinvoice_xpath::{
-    Budget, CompileErrorKind, DynamicContext, EvaluationError, Expression, Selector, StaticContext,
+    Budget, Cache, CompileErrorKind, DynamicContext, EvaluationError, Expression, Selector,
+    StaticContext, Value,
 };
 
 const DOCUMENT: &str = "<r xmlns:p='u' k='1'><a k='1'><b>1</b><a><b>2</b><c/></a></a>\
@@ -132,9 +133,18 @@ fn selects_the_same_elements_as_the_path() {
             Some(all.filter(|node| union.contains(node)).collect());
         let elements = root.descendants_or_self();
         let elements = elements.filter(|node| node.kind() == NodeKind::Element);
+        // With a cache, which keeps the conditions of the steps above the
+        // last one, the same elements are selected, also a second time.
+        let cache = Cache::new();
+        let kept = |node| DynamicContext {
+            cache: Some(&cache),
+            ..at(node)
+        };
         let found: Vec<Node<'_, '_>> = elements
             .filter(|node| {
                 let matches = selector.matches(&at(*node)) == Ok(true);
+                assert_eq!(selector.matches(&kept(*node)), Ok(matches), "{source}");
+                assert_eq!(selector.matches(&kept(*node)), Ok(matches), "{source}");
                 // The name must never exclude an element that matches.
                 assert!(!matches || node.name().is_some_and(|name| selector.may_match(&name)));
                 matches
@@ -173,6 +183,82 @@ fn last_conditions_are_only_evaluated_for_the_element() {
         selector("//*[. = '5' or 1 div 0]").matches(&context),
         Ok(true)
     );
+}
+
+/// A condition of a step above the last one, such as on the parent of all
+/// lines of an invoice, is evaluated once for that element with a cache: the
+/// work grows with the lines, not with their square. Conditions with a
+/// variable are evaluated each time.
+#[test]
+fn conditions_above_the_last_step_are_kept() {
+    let lines = "<c/>".repeat(400);
+    let text = format!("<r><p><x/>{lines}<y/></p></r>");
+    let document = parse(&text);
+    let documents = BTreeMap::new();
+    let selector = selector("p[y]/c");
+    let lines: Vec<Node<'_, '_>> = document
+        .root()
+        .descendants_or_self()
+        .filter(|node| node.name().is_some_and(|name| name.local == "c"))
+        .collect();
+    let cache = Cache::new();
+    let steps = |kept: bool| {
+        let budget = Budget::new(u64::MAX);
+        for line in &lines {
+            let context = DynamicContext {
+                node: Some(*line),
+                variables: &[],
+                documents: &documents,
+                budget: &budget,
+                cache: kept.then_some(&cache),
+                functions: None,
+            };
+            assert_eq!(selector.matches(&context), Ok(true));
+        }
+        u64::MAX - budget.remaining()
+    };
+    let (without, with) = (steps(false), steps(true));
+    assert!(
+        with * 10 < without,
+        "{with} steps with the cache, {without} without"
+    );
+
+    let namespaces = BTreeMap::new();
+    let context = StaticContext {
+        namespaces: &namespaces,
+        variables: &["v"],
+        functions: None,
+    };
+    let selector = match Selector::compile("p[$v]/c", &context) {
+        Ok(selector) => selector,
+        Err(error) => panic!("{error}"),
+    };
+    let cache = Cache::new();
+    let budget = Budget::new(u64::MAX);
+    let values = [expression("true()"), expression("false()")];
+    for (value, expected) in [(&values[0], true), (&values[1], false), (&values[0], true)] {
+        let constant = DynamicContext {
+            node: None,
+            variables: &[],
+            documents: &documents,
+            budget: &budget,
+            cache: None,
+            functions: None,
+        };
+        let variables: [Value<'_>; 1] = match value.evaluate(&constant) {
+            Ok(value) => [value],
+            Err(error) => panic!("{error}"),
+        };
+        let context = DynamicContext {
+            node: lines.first().copied(),
+            variables: &variables,
+            documents: &documents,
+            budget: &budget,
+            cache: Some(&cache),
+            functions: None,
+        };
+        assert_eq!(selector.matches(&context), Ok(expected));
+    }
 }
 
 #[test]

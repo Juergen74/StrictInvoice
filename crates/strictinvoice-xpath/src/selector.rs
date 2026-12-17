@@ -30,6 +30,9 @@ struct ElementStep {
     test: NodeTest,
     /// No `[last()]`.
     predicates: Vec<Predicate>,
+    /// Whether the predicates use neither variables nor functions of the
+    /// rules, so that they give the same answer for an element every time.
+    fixed: bool,
 }
 
 impl Selector {
@@ -201,10 +204,22 @@ fn path(tree: Expr) -> Result<Vec<ElementStep>, CompileError> {
                 if predicates.contains(&Predicate::Last) {
                     return unsupported("last() in the path of a context");
                 }
+                let mut fixed = true;
+                for predicate in &predicates {
+                    if let Predicate::Condition(expr) | Predicate::Value(expr) = predicate {
+                        expr.visit(&mut |expr| {
+                            fixed &= !matches!(
+                                expr,
+                                Expr::Variable(_) | Expr::Call(crate::ast::Function::User(_), _)
+                            );
+                        });
+                    }
+                }
                 steps.push(ElementStep {
                     descendant,
                     test,
                     predicates,
+                    fixed,
                 });
                 descendant = false;
             }
@@ -252,7 +267,8 @@ fn follow<'a>(
                 continue;
             }
             *after = match context {
-                Some(context) => step.holds(*node, context)?,
+                Some(context) if is_last => step.holds(*node, context)?,
+                Some(context) => step.holds_above(*node, context)?,
                 None => true,
             };
         }
@@ -262,6 +278,35 @@ fn follow<'a>(
 }
 
 impl ElementStep {
+    /// As [`Self::holds`], for a step above the last one. Such an element is
+    /// on the way of many others, such as all lines of an invoice, so the
+    /// answer is kept for the document if it cannot change.
+    fn holds_above<'a>(
+        &'a self,
+        node: Node<'a, 'a>,
+        context: &DynamicContext<'_, 'a>,
+    ) -> Result<bool, EvaluationError> {
+        let cache = match context.cache {
+            Some(cache) if self.fixed && !self.predicates.is_empty() => cache,
+            _ => return self.holds(node, context),
+        };
+        let key = (
+            std::ptr::from_ref(self) as usize,
+            std::ptr::from_ref(node.document()) as usize,
+            node.span().start,
+        );
+        let kept = cache.conditions.borrow().get(&key).copied();
+        if let Some(kept) = kept {
+            context.budget.spend(1)?;
+            return Ok(kept);
+        }
+        let holds = self.holds(node, context)?;
+        if cache.reserve(1) {
+            cache.conditions.borrow_mut().insert(key, holds);
+        }
+        Ok(holds)
+    }
+
     /// Whether the node, which passes the test, passes the predicates.
     fn holds<'a>(
         &'a self,

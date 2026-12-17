@@ -525,6 +525,18 @@ fn kept_parts_and_indexes_give_the_same_results() {
         ("(//h)[1] + (//t)[1]", "FORG0001"),
         ("//g[h = 1 div 0]", "FOAR0001"),
         ("//zz[h = 1 div 0]", ""),
+        // A kept sequence as a condition, counted, or tested for items: the
+        // same results as with a copy of it.
+        ("(//h) or c", "boolean true"),
+        ("(//zz) or string(c[1]) = 'x'", "boolean false"),
+        ("not(//h) or c", "boolean true"),
+        ("(//zz, 'a', 'b') or c", "FORG0006"),
+        ("(//zz, '') and c", "boolean false"),
+        ("(//zz, 'a') and c", "boolean true"),
+        ("(//zz, 0) or string(c[1]) = 'x'", "boolean false"),
+        ("count(//h) + count(c)", "integer 6"),
+        ("exists(//zz) or exists(c)", "boolean true"),
+        ("exists(//zz) and exists(c)", "boolean false"),
     ]);
 }
 
