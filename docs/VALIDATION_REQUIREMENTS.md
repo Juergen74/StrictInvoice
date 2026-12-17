@@ -97,10 +97,28 @@ Checked offline: after expansion, all 806 CEN checks and all 74 XRechnung checks
 equal those in KoSIT's compiled XSLT, by ID, level, context and test, in the
 same order, CII-SR-282 included.
 
-What still fails to compile needs XPath of M15 (`ends-with`, `name()`, `self::`,
-`if`, `boolean`, prefixed wildcards such as `ram:*`, number predicates in
-contexts, `xsl:function`). Such a context gives placement gaps, such a test
-check gaps; neither is ever taken as no match or as passed.
+Since M15 both files compile without problems (section 2.3 and section 3).
+
+### 2.3 XSLT functions (M15)
+
+Only XRechnung declares functions: 14 `xsl:function` elements in
+`cii/XRechnung-CII-validation.sch`, written either as `xsl:function` or as
+`function` with XSLT as the default namespace. They are read as follows.
+
+| Point | Behaviour |
+|---|---|
+| Declaration | Every function is declared before any expression is compiled, so any expression can call any function, also one declared later. The name needs a prefix that is declared by `ns` or on the element; a name and arity declared twice is a problem |
+| Reachability | A static graph starts from every rule context, test, message expression and `let`, local or global, and follows calls and references to global variables through function bodies and variables. A function reached only through another function or through a variable counts as reached |
+| Reached functions | Compiled, with the global variables in scope for their bodies. A problem in one is reported at its place, and every context, check and variable that reaches it, directly or not, has no answer: a placement or check gap, never no match or passed. The global variables a function uses count as used by every expression that reaches it, for the order of evaluation, for cycles and for gaps |
+| Unreached functions | Not compiled, and not a problem whatever they contain. `Schematron::unused_functions()` names them. In XRechnung 2.6.0 these are the 11 PEPPOL helpers `u:gln`, `u:mod11`, `u:mod97-0208`, `u:checkCodiceIPA`, `u:checkCF`, `u:checkCF16`, `u:checkPIVAseIT`, `u:checkPIVA`, `u:addPIVA`, `u:abn` and `u:checkSEOrgnr` |
+| Supported content | `xsl:param` with `name` and optional `as`; then `xsl:variable` with `select`, or with instructions, or with text and no `as`; `xsl:sequence` with `select`; `xsl:choose` with `xsl:when` and an optional `xsl:otherwise`. Anything else, such as `xsl:message`, `xsl:if`, a default value of a parameter or another attribute, is unsupported by name |
+| Types | `as` may name `xs:string`, `xs:boolean`, `xs:decimal`, `xs:integer` or `xs:double`, with `?`, `*` or `+`. Without `as` any value is accepted. Arguments and results are converted by the function conversion rules of XPath 2.0: atomized, untyped values cast to the type, integers promoted to decimal and decimal to double, and anything else a type error (`XPTY0004`). Another type is unsupported by name |
+| Limits | Calls nest at most 32 deep; deeper recursion reaches the limit and is a gap. Each body is evaluated within the same step and item limits as the rest of the invoice. `document()` in a body is unsupported |
+
+Three functions are reached: `xr:checkIBAN`, `u:slack` and `u:decimalOrZero`.
+`xr:checkIBAN` also uses the global variable `$XR-IBAN-REGEX` of
+`common.sch`. On 1,100 generated values all three give Saxon's result, the
+72 dynamic errors included with their codes (section 8).
 
 ## 3. XPath features
 
@@ -119,6 +137,20 @@ Verified by parsing all 5,153 expressions with a strict grammar.
 
 Not used: `if`, `idiv`, `mod`, `to`, unions, `intersect`, `except`,
 `instance of`, `castable`, `position()`, `last()`, dates.
+
+**CEN and XRechnung (M15).** A census of every expression of the two CII rule
+files (contexts, tests, `let` values, `value-of` selects, and the bodies of
+all 14 functions) found these features beyond the table. All are supported:
+
+| Group | Used |
+|---|---|
+| Paths | `self::`, `preceding-sibling::`, `text()`, prefixed wildcards such as `ram:*` |
+| Predicates | `[last()]`, and predicates whose value is computed: a number selects that position, anything else is a condition, decided for each item when evaluated. In contexts too, by sibling position |
+| Operators | `if (...) then ... else ...`, `mod`, and `lt`, `gt`, `ge` beside `le`, `eq`, `ne` |
+| Functions | `boolean`, `string` with and without an argument, `name` with and without an argument, `starts-with`, `ends-with`, `distinct-values`, `replace` with a literal pattern and a replacement without `$` or `\`, `string-join` with two arguments, `string-to-codepoints`, `substring` with two arguments, `xs:integer`, `matches` with a pattern from a variable, and calls of the XSLT functions of section 2.3 |
+
+`to`, `idiv`, `castable`, `translate`, `reverse` and `xs:string` occur only in
+unreached functions, and stay unsupported.
 
 **Decision:** a construct that is not in the table is unsupported, also if it
 is close to a used one: `lt`, `gt`, `ge`, unary signs, other axes, node tests
@@ -315,6 +347,14 @@ occur only in XPath:
 
 They need only literals, `^`, `$`, groups, alternatives, simple classes with
 ranges, `\s`, `\d`, `{n}` and `*`.
+
+XRechnung (M15) uses `matches` with patterns in global variables (e.g. for
+IBAN, e-mail, telephone and URL) and `replace` with `([\s])`. Its patterns also
+need `.` (any character except line feed and carriage return), `+`, `?`,
+`{n,}`, `{n,m}`, negated classes, a hyphen first or last in a class, and the
+escapes `\n`, `\r`, `\t` and single escaped characters. A pattern computed
+at run time is translated when it is first used and kept for the invoice; one
+outside the subset is a gap, never no match.
 
 ### 5.2 Two dialects
 
@@ -583,6 +623,7 @@ Used only in development and private tests, never at runtime.
 | Xerces in OpenJDK | XSD, main | |
 | libxml2 | XSD, second opinion | Limits the length of decimals |
 | KoSIT validator 1.6.3 with the XRechnung configuration of 2026-08-31 | XRechnung scenarios, levels, acceptance | Section 9 |
+| Saxon-HE 12.9 with the compiled XSLT of the XRechnung Schematron release 2.6.0 | The reached XSLT functions (M15) | A stylesheet written for the comparison imports the release's XSLT and calls each function on 1,100 generated values; `oracle-compare functions-record`. The test `official_functions` adds a pattern with the same calls to the rule file in memory |
 
 Known differences, by decision:
 

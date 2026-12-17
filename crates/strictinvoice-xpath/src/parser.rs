@@ -1,5 +1,6 @@
 use crate::ast::{
     Arithmetic, Axis, Binder, Comparison, Expr, Function, Kind, NodeTest, Predicate, Start, Step,
+    UserCall,
 };
 use crate::lexer::{self, Token};
 use crate::pattern::Pattern;
@@ -102,6 +103,7 @@ impl Parser<'_> {
             Token::Integer(text) | Token::Decimal(text) => text.clone(),
             Token::String(_) => "a string".into(),
             Token::Name { prefix, local } => qualified(prefix.as_deref(), local),
+            Token::Wildcard(prefix) => format!("{prefix}:*"),
             Token::Symbol(symbol) => (*symbol).into(),
             Token::End => "the end".into(),
         };
@@ -130,6 +132,7 @@ impl Parser<'_> {
             Some("for") if binds => self.binding(Binder::For),
             Some("some") if binds => self.binding(Binder::Some),
             Some("every") if binds => self.binding(Binder::Every),
+            Some("if") if is_symbol(self.ahead(1), "(") => self.conditional(),
             _ => self.or(),
         };
         self.nesting -= 1;
@@ -159,6 +162,23 @@ impl Parser<'_> {
         let body = self.single()?;
         self.scope.truncate(first);
         Ok(Expr::Bind(binder, values, first, Box::new(body)))
+    }
+
+    /// `if (condition) then a else b`
+    fn conditional(&mut self) -> Result<Expr> {
+        self.advance();
+        self.expect("(")?;
+        let condition = self.sequence()?;
+        self.expect(")")?;
+        self.expect_word("then")?;
+        let then = self.single()?;
+        self.expect_word("else")?;
+        let otherwise = self.single()?;
+        Ok(Expr::If(
+            Box::new(condition),
+            Box::new(then),
+            Box::new(otherwise),
+        ))
     }
 
     fn variable_name(&mut self) -> Result<String> {
@@ -207,7 +227,10 @@ impl Parser<'_> {
             token => match as_word(token) {
                 Some("eq") => (false, Comparison::Equal),
                 Some("ne") => (false, Comparison::NotEqual),
+                Some("lt") => (false, Comparison::Less),
                 Some("le") => (false, Comparison::LessOrEqual),
+                Some("gt") => (false, Comparison::Greater),
+                Some("ge") => (false, Comparison::GreaterOrEqual),
                 _ => return Ok(left),
             },
         };
@@ -241,6 +264,7 @@ impl Parser<'_> {
             let operator = match self.token() {
                 Token::Symbol("*") => Arithmetic::Multiply,
                 token if as_word(token) == Some("div") => Arithmetic::Divide,
+                token if as_word(token) == Some("mod") => Arithmetic::Modulo,
                 _ => return Ok(chain(first, rest)),
             };
             self.advance();
@@ -280,8 +304,8 @@ impl Parser<'_> {
             Token::Symbol(symbol @ ("|" | "<<" | ">>")) => symbol,
             token => match as_word(token) {
                 Some(
-                    word @ ("to" | "idiv" | "mod" | "union" | "intersect" | "except" | "instance"
-                    | "treat" | "castable" | "lt" | "gt" | "ge" | "is"),
+                    word @ ("to" | "idiv" | "union" | "intersect" | "except" | "instance" | "treat"
+                    | "castable" | "is"),
                 ) => word,
                 _ => return Ok(operand),
             },
@@ -354,16 +378,27 @@ impl Parser<'_> {
                 self.advance();
                 (Axis::Parent, NodeTest::AnyNode)
             }
-            Token::Symbol("*") => (Axis::Child, self.node_test()?),
+            Token::Symbol("*") | Token::Wildcard(_) => (Axis::Child, self.node_test()?),
             Token::Name { prefix, local } if is_symbol(self.ahead(1), "::") => {
                 let name = qualified(prefix.as_deref(), &local);
-                if name != "ancestor" {
-                    let construct = format!("axis {name}::");
-                    return Err(CompileError::unsupported(construct, self.offset()));
-                }
+                let axis = match name.as_str() {
+                    "ancestor" => Axis::Ancestor,
+                    "self" => Axis::Itself,
+                    "preceding-sibling" => Axis::PrecedingSibling,
+                    _ => {
+                        let construct = format!("axis {name}::");
+                        return Err(CompileError::unsupported(construct, self.offset()));
+                    }
+                };
                 self.advance();
                 self.advance();
-                (Axis::Ancestor, self.node_test()?)
+                (axis, self.node_test()?)
+            }
+            Token::Name {
+                prefix: None,
+                local,
+            } if local == "text" && is_symbol(self.ahead(1), "(") => {
+                (Axis::Child, self.node_test()?)
             }
             Token::Name { prefix, local } if is_symbol(self.ahead(1), "(") => {
                 let function = self.call(prefix.as_deref(), &local)?;
@@ -387,14 +422,25 @@ impl Parser<'_> {
         }))
     }
 
-    /// A name or `*`.
+    /// A name, `*`, `prefix:*` or `text()`.
     fn node_test(&mut self) -> Result<NodeTest> {
         if self.skip("*") {
             return Ok(NodeTest::AnyName);
         }
+        if let Token::Wildcard(prefix) = self.token().clone() {
+            let namespace = self.namespace(Some(&prefix))?;
+            self.advance();
+            return Ok(NodeTest::AnyLocal(namespace));
+        }
         let Token::Name { prefix, local } = self.token().clone() else {
             return Err(self.unexpected("a name"));
         };
+        if prefix.is_none() && local == "text" && is_symbol(self.ahead(1), "(") {
+            self.advance();
+            self.advance();
+            self.expect(")")?;
+            return Ok(NodeTest::Text);
+        }
         if is_symbol(self.ahead(1), "(") {
             let construct = format!("kind test {}()", qualified(prefix.as_deref(), &local));
             return Err(CompileError::unsupported(construct, self.offset()));
@@ -429,16 +475,23 @@ impl Parser<'_> {
                 let position = digits.parse().unwrap_or(usize::MAX);
                 predicates.push(Predicate::Position(position));
                 self.advance();
+            } else if as_word(self.token()) == Some("last")
+                && is_symbol(self.ahead(1), "(")
+                && is_symbol(self.ahead(2), ")")
+                && is_symbol(self.ahead(3), "]")
+            {
+                predicates.push(Predicate::Last);
+                self.advance();
+                self.advance();
+                self.advance();
             } else {
-                let offset = self.offset();
                 let condition = self.sequence()?;
-                if self.is("]")
-                    && matches!(condition.kind(&self.scope), Kind::Number | Kind::Unknown)
-                {
-                    let construct = "predicate that may be a number";
-                    return Err(CompileError::unsupported(construct, offset));
-                }
-                predicates.push(Predicate::Condition(condition));
+                let numeric = matches!(condition.kind(&self.scope), Kind::Number | Kind::Unknown);
+                predicates.push(if numeric {
+                    Predicate::Value(condition)
+                } else {
+                    Predicate::Condition(condition)
+                });
             }
             self.expect("]")?;
         }
@@ -502,7 +555,8 @@ impl Parser<'_> {
             }
             _ => {}
         }
-        let schema_type = self.namespace(prefix)?.as_deref() == Some(XML_SCHEMA);
+        let namespace = self.namespace(prefix)?;
+        let schema_type = namespace.as_deref() == Some(XML_SCHEMA);
         self.advance();
         self.advance();
         let mut arguments = Vec::new();
@@ -520,36 +574,74 @@ impl Parser<'_> {
 
         let count = arguments.len();
         // The argument that must be known when compiling.
-        let literal = |arguments: &mut Vec<Expr>| match arguments.pop() {
-            Some(Expr::String(text)) => Ok((text, offsets.last().copied().unwrap_or(offset))),
-            _ => {
-                let construct = format!("function {name}#{count} with a computed last argument");
-                Err(CompileError::unsupported(construct, offset))
+        // Takes the last argument, which must be known when compiling.
+        let literal = |arguments: &mut Vec<Expr>| {
+            let number = arguments.len();
+            match arguments.pop() {
+                Some(Expr::String(text)) => {
+                    Ok((text, offsets.get(number - 1).copied().unwrap_or(offset)))
+                }
+                _ => {
+                    let construct =
+                        format!("function {name}#{count} with a computed argument {number}");
+                    Err(CompileError::unsupported(construct, offset))
+                }
             }
         };
+        let user = self.context.functions.and_then(|functions| {
+            let index = functions.find(namespace.as_deref(), local, count)?;
+            Some((index, functions.kind(index)))
+        });
         let function = match (local, count) {
             ("decimal", 1) if schema_type => Function::Decimal,
-            _ if prefix.is_some() => {
-                let construct = format!("function {name}#{count}");
-                return Err(CompileError::unsupported(construct, offset));
-            }
+            ("integer", 1) if schema_type => Function::Integer,
+            _ if prefix.is_some() => match user {
+                Some((index, kind)) => {
+                    let name = name.clone();
+                    Function::User(Box::new(UserCall { index, name, kind }))
+                }
+                None => {
+                    let construct = format!("function {name}#{count}");
+                    return Err(CompileError::unsupported(construct, offset));
+                }
+            },
             ("abs", 1) => Function::Abs,
+            ("boolean", 1) => Function::Boolean,
             ("concat", 2..) => Function::Concat,
             ("contains", 2) => Function::Contains,
             ("count", 1) => Function::Count,
+            ("distinct-values", 1) => Function::DistinctValues,
             ("document", 1) => Function::Document(literal(&mut arguments)?.0),
+            ("ends-with", 2) => Function::EndsWith,
             ("exists", 1) => Function::Exists,
             ("false", 0) => Function::False,
-            ("matches", 2) => {
-                let (pattern, offset) = literal(&mut arguments)?;
-                Function::Matches(Pattern::compile(&pattern, offset)?)
-            }
+            ("matches", 2) => match arguments.last() {
+                Some(Expr::String(_)) => {
+                    let (pattern, offset) = literal(&mut arguments)?;
+                    Function::Matches(Pattern::compile(&pattern, offset)?)
+                }
+                _ => Function::MatchesComputed,
+            },
+            ("name", 0 | 1) => Function::Name,
             ("normalize-space", 0 | 1) => Function::NormalizeSpace,
             ("not", 1) => Function::Not,
             ("number", 1) => Function::Number,
+            ("replace", 3) => {
+                let (replacement, at) = literal(&mut arguments)?;
+                if replacement.contains(['$', '\\']) {
+                    let construct = "a replacement with $ or \\";
+                    return Err(CompileError::unsupported(construct, at));
+                }
+                let (pattern, offset) = literal(&mut arguments)?;
+                Function::Replace(Pattern::compile(&pattern, offset)?, replacement)
+            }
             ("round", 1) => Function::Round,
+            ("starts-with", 2) => Function::StartsWith,
+            ("string", 0 | 1) => Function::String,
+            ("string-join", 2) => Function::StringJoin,
             ("string-length", 1) => Function::StringLength,
-            ("substring", 3) => Function::Substring,
+            ("string-to-codepoints", 1) => Function::StringToCodepoints,
+            ("substring", 2 | 3) => Function::Substring,
             ("substring-after", 2) => Function::SubstringAfter,
             ("sum", 1) => Function::Sum,
             ("tokenize", 2) => {

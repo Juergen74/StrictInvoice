@@ -85,6 +85,7 @@ fn check(document: &Document<'_>, file: &Path, problems: &mut Vec<String>) -> us
         let context = StaticContext {
             namespaces: &namespaces,
             variables,
+            functions: None,
         };
         if let Err(error) = Expression::compile(&source, &context) {
             let line = node.position().line;

@@ -35,7 +35,8 @@ limits are based on measurements, and four targets were fuzzed (M10).
 | XRechnung design review (M11) | Report reviewed: [XRECHNUNG_REVIEW.md](XRECHNUNG_REVIEW.md) |
 | Official KoSIT baseline (M12) | Implemented. A development oracle only |
 | CII D16B schema (M13) | Implemented. The schema compiles and its results equal KoSIT's schema step |
-| Schematron for CEN and XRechnung (M14) | Implemented, awaiting review. Both CII rule files compile with only problems that need XPath of M15; rule placement equals KoSIT where it is decided. StrictInvoice does not validate XRechnung yet |
+| Schematron for CEN and XRechnung (M14) | Implemented |
+| XPath additions and XSLT functions (M15) | Implemented, awaiting review. Both CII rule files compile without problems, every rule placement equals KoSIT, and the reached functions equal Saxon. StrictInvoice does not validate XRechnung yet |
 
 Status values: Implemented, Partial, Unsupported, Not yet implemented, Not
 applicable.
@@ -652,3 +653,29 @@ Running `official_cii_rules` needs the extracted XRechnung Schematron release
   needs M15 and the scenarios.
 - The invoice where KoSIT stopped with an error is not compared.
 - The rule files are not loaded by the package loader or used by the public API.
+
+## M15 in detail
+
+| Part | What exists and was tested |
+|---|---|
+| Census | Every expression of both CII rule files, with the bodies of all 14 functions, compiled one by one. The features it found are in VALIDATION_REQUIREMENTS.md, section 3 |
+| XPath | `if`, `mod`, `lt`, `gt`, `ge`, `self::`, `preceding-sibling::`, `text()`, `ram:*`, `[last()]`, computed predicates (in contexts too), and the functions of section 3. Unit tests in `strictinvoice-xpath` for each, also for what stays refused |
+| Regular expressions | The XRechnung patterns, also patterns computed at run time, translated once per invoice. Unit tests. VALIDATION_REQUIREMENTS.md, section 5.1 |
+| XSLT functions | `xsl:function` with typed parameters, `xsl:variable`, `xsl:sequence`, `xsl:choose`; the function conversion rules for arguments and results; global variables in bodies; at most 32 nested calls. Unit tests for types, bodies, references, recursion and refused content. VALIDATION_REQUIREMENTS.md, section 2.3 |
+| Dependency graph | From every context, test, message and `let` through calls and variables. Reached functions are compiled; unreached ones are named by `Schematron::unused_functions()` and need no support. Tests: a function reached only through another function or a global variable is compiled and gives the right failures, and an unsupported function that is reached, directly or through a global variable, is one problem and leaves the checks that use it open, while the other checks answer and an unsupported function that is not reached is no problem. A local `let` that reaches such a function leaves all checks of its rule open |
+| `official_cii_rules` | Now fails on any problem at all and on any undecided placement. Both files compile without problems; 0 CEN and 11 XRechnung functions are not reached. On the 65 invoices, all 9,581 rule placements equal KoSIT's counts exactly |
+| `official_functions` | Compiles the XRechnung rule file with one more pattern, added in memory, that calls `xr:checkIBAN`, `u:slack` and `u:decimalOrZero` on the 1,100 generated values of [`xrechnung-functions-2.6.0.tsv`](../tools/oracle-compare/baseline/xrechnung-functions-2.6.0.tsv) and asserts Saxon's result. All equal, the 72 errors with the same code. A changed expected result is reported. Reports SKIPPED without `STRICTINVOICE_XRECHNUNG_SCHEMATRON_FOLDER` |
+| `oracle-compare functions-record`, `functions-check` | Write and check that baseline with Saxon-HE 12.9 and the release's compiled XSLT. A second run gives the same lines |
+
+The Factur-X and ZUGFeRD results are unchanged: `official_rules`,
+`official_package` and `end_to_end` pass as before.
+
+### Not covered
+
+- The checks are compiled but not compared with KoSIT's failed asserts; that
+  needs the scenarios (M16).
+- The invoice where KoSIT stopped with an error is not compared.
+- `to`, `idiv`, `castable`, `translate`, `reverse` and `xs:string` stay
+  unsupported; only unreached functions use them.
+- The rule files are not loaded by the package loader or used by the public API.
+

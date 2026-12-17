@@ -224,16 +224,15 @@ impl<'doc, 'input> Node<'doc, 'input> {
         Some(Name { namespace, local })
     }
 
-    /// The name of an element as written in its start tag, with its prefix,
-    /// as XPath `name()` gives it. `None` for other nodes.
+    /// The name of an element or attribute as written, with its prefix, as
+    /// XPath `name()` gives it. `None` for other nodes.
     pub fn written_name(&self) -> Option<&'doc str> {
-        let Inner::Tree(node) = &self.inner else {
-            return None;
-        };
-        if !node.is_element() {
-            return None;
-        }
         let text = self.document.tree.input_text();
+        let node = match &self.inner {
+            Inner::Attribute { attribute, .. } => return text.get(attribute.range_qname()),
+            Inner::Tree(node) if node.is_element() => node,
+            Inner::Tree(_) => return None,
+        };
         let tag = text.get(node.range().start..)?.strip_prefix('<')?;
         let end = tag.find(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>');
         tag.get(..end.unwrap_or(tag.len()))

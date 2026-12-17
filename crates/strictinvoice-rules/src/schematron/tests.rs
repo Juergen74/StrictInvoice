@@ -218,6 +218,7 @@ fn list_values_keep_the_reason_of_a_failure() {
         let context = StaticContext {
             namespaces: &BTreeMap::new(),
             variables: &[],
+            functions: None,
         };
         match Expression::compile(source, &context) {
             Ok(list) => list_values(&list, &documents, &Budget::new(steps)),

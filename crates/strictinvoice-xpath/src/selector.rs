@@ -5,7 +5,7 @@ use strictinvoice_xml::{Name, Node};
 use std::collections::BTreeSet;
 
 use crate::ast::{Axis, Expr, NodeTest, Predicate, Start, Step};
-use crate::evaluate::{accepts, holds};
+use crate::evaluate::{accepts, evaluate, holds, is_position, selects};
 use crate::lexer::{self, Token};
 use crate::{CompileError, DynamicContext, EvaluationError, StaticContext, parser};
 
@@ -13,8 +13,10 @@ use crate::{CompileError, DynamicContext, EvaluationError, StaticContext, parser
 /// elements.
 ///
 /// Supported is a union, with `|`, of paths of child steps, separated by `/`
-/// or `//`, with conditions. A path may be absolute or relative; a relative
-/// path matches wherever it ends, as if it began with `//`.
+/// or `//`, with predicates. A path may be absolute or relative; a relative
+/// path matches wherever it ends, as if it began with `//`. A predicate that
+/// is a number, written or computed, is a position among the siblings that
+/// pass the step before it, as in XSLT; `last()` is not supported.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Selector {
     /// One for each member of the union, in the order written.
@@ -26,7 +28,8 @@ struct ElementStep {
     /// Written as `//`: any number of elements may be in between.
     descendant: bool,
     test: NodeTest,
-    conditions: Vec<Expr>,
+    /// No `[last()]`.
+    predicates: Vec<Predicate>,
 }
 
 impl Selector {
@@ -53,6 +56,8 @@ impl Selector {
         self.paths.iter().any(|steps| {
             steps.last().is_some_and(|step| match &step.test {
                 NodeTest::AnyNode | NodeTest::AnyName => true,
+                NodeTest::AnyLocal(namespace) => namespace.as_deref() == name.namespace,
+                NodeTest::Text => false,
                 NodeTest::Name { namespace, local } => {
                     local == name.local && namespace.as_deref() == name.namespace
                 }
@@ -68,7 +73,7 @@ impl Selector {
             _ => &[],
         };
         single.iter().rev().map(|step| match &step.test {
-            NodeTest::AnyNode | NodeTest::AnyName => None,
+            NodeTest::AnyNode | NodeTest::AnyName | NodeTest::AnyLocal(_) | NodeTest::Text => None,
             NodeTest::Name { local, .. } => Some(local.as_str()),
         })
     }
@@ -101,9 +106,27 @@ impl Selector {
         numbers
     }
 
+    /// The numbers of the [`Functions`](crate::Functions) that the
+    /// conditions call.
+    pub fn functions(&self) -> BTreeSet<usize> {
+        let mut numbers = BTreeSet::new();
+        for condition in self.conditions() {
+            condition.visit(&mut |expr| {
+                if let Expr::Call(crate::ast::Function::User(call), _) = expr {
+                    numbers.insert(call.index);
+                }
+            });
+        }
+        numbers
+    }
+
     fn conditions(&self) -> impl Iterator<Item = &Expr> {
         let steps = self.paths.iter().flatten();
-        steps.flat_map(|step| &step.conditions)
+        let predicates = steps.flat_map(|step| &step.predicates);
+        predicates.filter_map(|predicate| match predicate {
+            Predicate::Condition(expr) | Predicate::Value(expr) => Some(expr),
+            Predicate::Position(_) | Predicate::Last => None,
+        })
     }
 
     /// Whether the pattern selects the context node.
@@ -172,20 +195,16 @@ fn path(tree: Expr) -> Result<Vec<ElementStep>, CompileError> {
             {
                 descendant = true;
             }
-            Step::Axis(Axis::Child, test, predicates) if test != NodeTest::AnyNode => {
-                let mut conditions = Vec::new();
-                for predicate in predicates {
-                    match predicate {
-                        Predicate::Condition(condition) => conditions.push(condition),
-                        Predicate::Position(_) => {
-                            return unsupported("position in the path of a context");
-                        }
-                    }
+            Step::Axis(Axis::Child, test, predicates)
+                if !matches!(test, NodeTest::AnyNode | NodeTest::Text) =>
+            {
+                if predicates.contains(&Predicate::Last) {
+                    return unsupported("last() in the path of a context");
                 }
                 steps.push(ElementStep {
                     descendant,
                     test,
-                    conditions,
+                    predicates,
                 });
                 descendant = false;
             }
@@ -243,20 +262,73 @@ fn follow<'a>(
 }
 
 impl ElementStep {
+    /// Whether the node, which passes the test, passes the predicates.
     fn holds<'a>(
         &'a self,
         node: Node<'a, 'a>,
         context: &DynamicContext<'_, 'a>,
     ) -> Result<bool, EvaluationError> {
-        let context = DynamicContext {
+        self.holds_first(self.predicates.len(), node, context)
+    }
+
+    /// Whether the node passes the first `count` predicates.
+    fn holds_first<'a>(
+        &'a self,
+        count: usize,
+        node: Node<'a, 'a>,
+        context: &DynamicContext<'_, 'a>,
+    ) -> Result<bool, EvaluationError> {
+        let at = DynamicContext {
             node: Some(node),
             ..*context
         };
-        for condition in &self.conditions {
-            if !holds(condition, &context)? {
+        for (number, predicate) in self.predicates.iter().take(count).enumerate() {
+            let passes = match predicate {
+                Predicate::Condition(condition) => holds(condition, &at)?,
+                Predicate::Position(position) => self.position(number, node, context)? == *position,
+                Predicate::Value(value) => {
+                    let value = evaluate(value, &at)?;
+                    if is_position(&value) {
+                        let position = self.position(number, node, context)?;
+                        selects(value.items, position)?
+                    } else {
+                        value.effective_boolean()?
+                    }
+                }
+                // Refused when compiling.
+                Predicate::Last => false,
+            };
+            if !passes {
                 return Ok(false);
             }
         }
         Ok(true)
+    }
+
+    /// The position of the node among its siblings that pass the test and the
+    /// first `count` predicates.
+    fn position<'a>(
+        &'a self,
+        count: usize,
+        node: Node<'a, 'a>,
+        context: &DynamicContext<'_, 'a>,
+    ) -> Result<usize, EvaluationError> {
+        let siblings = node
+            .parent()
+            .into_iter()
+            .flat_map(|parent| parent.children());
+        let mut position = 0;
+        for sibling in siblings {
+            context.budget.spend(1)?;
+            if accepts(&self.test, &sibling, Axis::Child)
+                && self.holds_first(count, sibling, context)?
+            {
+                position += 1;
+            }
+            if sibling == node {
+                break;
+            }
+        }
+        Ok(position)
     }
 }

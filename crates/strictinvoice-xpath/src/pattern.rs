@@ -50,6 +50,15 @@ impl Pattern {
         self.regex.split(text)
     }
 
+    /// Every match replaced by a text without references to groups.
+    pub(crate) fn replace_all<'t>(
+        &self,
+        text: &'t str,
+        replacement: &str,
+    ) -> std::borrow::Cow<'t, str> {
+        self.regex.replace_all(text, regex::NoExpand(replacement))
+    }
+
     pub(crate) fn source(&self) -> &str {
         &self.source
     }
@@ -59,6 +68,15 @@ impl Pattern {
 const SPACE: &str = r"\t\n\r\x20";
 /// `\d` is any decimal digit of Unicode.
 const DIGIT: &str = r"\p{Nd}";
+/// `.` is any character but a line end, without the flag `s`.
+const ANY: &str = r"[^\n\r]";
+
+/// What a backslash stands for.
+enum Escape {
+    /// The content of a Rust character class.
+    Class(&'static str),
+    Char(char),
+}
 
 struct Translator<'a> {
     rest: Peekable<Chars<'a>>,
@@ -90,7 +108,10 @@ impl Translator<'_> {
                     return Err(self.invalid("a quantifier with nothing before it"));
                 }
                 ']' | '}' => return Err(self.invalid("a closing bracket without an opening one")),
-                '.' => return Err(self.unsupported("the wildcard .")),
+                '.' => {
+                    self.output.push_str(ANY);
+                    self.quantifier()?;
+                }
                 '(' => {
                     self.group()?;
                     self.quantifier()?;
@@ -100,8 +121,10 @@ impl Translator<'_> {
                     self.quantifier()?;
                 }
                 '\\' => {
-                    let escape = self.escape()?;
-                    self.output.push_str(&format!("[{escape}]"));
+                    match self.escape()? {
+                        Escape::Class(class) => self.output.push_str(&format!("[{class}]")),
+                        Escape::Char(c) => self.literal(c),
+                    }
                     self.quantifier()?;
                 }
                 c => {
@@ -132,11 +155,12 @@ impl Translator<'_> {
         Ok(())
     }
 
+    /// A hyphen is a character only first or last.
     fn class(&mut self) -> Result<(), CompileError> {
-        if self.rest.peek() == Some(&'^') {
-            return Err(self.unsupported("a negated character class"));
-        }
         self.output.push('[');
+        if self.rest.next_if_eq(&'^').is_some() {
+            self.output.push('^');
+        }
         let mut empty = true;
         loop {
             let first = match self.rest.next() {
@@ -147,15 +171,18 @@ impl Translator<'_> {
                     return Ok(());
                 }
                 Some('\\') => {
-                    let escape = self.escape()?;
-                    self.output.push_str(escape);
-                    if self.rest.peek() == Some(&'-') {
+                    match self.escape()? {
+                        Escape::Class(class) => self.output.push_str(class),
+                        Escape::Char(c) => self.literal(c),
+                    }
+                    if self.rest.peek() == Some(&'-') && !self.hyphen_ends() {
                         return Err(self.unsupported("a hyphen that is not part of a range"));
                     }
                     empty = false;
                     continue;
                 }
                 Some('[') => return Err(self.invalid("an opening bracket in a character class")),
+                Some('-') if empty || self.rest.peek() == Some(&']') => '-',
                 Some('-') => {
                     return Err(self.unsupported("a hyphen that is not part of a range"));
                 }
@@ -163,7 +190,7 @@ impl Translator<'_> {
             };
             empty = false;
             self.literal(first);
-            if self.rest.next_if_eq(&'-').is_some() {
+            if !self.hyphen_ends() && self.rest.next_if_eq(&'-').is_some() {
                 let last = match self.rest.next() {
                     Some('[') => return Err(self.unsupported("character class subtraction")),
                     Some(']' | '\\' | '-') | None => {
@@ -180,41 +207,64 @@ impl Translator<'_> {
         }
     }
 
-    /// The content of a Rust character class for `\s` or `\d`.
-    fn escape(&mut self) -> Result<&'static str, CompileError> {
+    /// Whether the next characters are `-]`, a hyphen at the end of a class.
+    fn hyphen_ends(&self) -> bool {
+        let mut ahead = self.rest.clone();
+        ahead.next() == Some('-') && ahead.next() == Some(']')
+    }
+
+    /// `\s`, `\d`, and the escapes of single characters.
+    fn escape(&mut self) -> Result<Escape, CompileError> {
         match self.rest.next() {
-            Some('s') => Ok(SPACE),
-            Some('d') => Ok(DIGIT),
+            Some('s') => Ok(Escape::Class(SPACE)),
+            Some('d') => Ok(Escape::Class(DIGIT)),
+            Some('n') => Ok(Escape::Char('\n')),
+            Some('r') => Ok(Escape::Char('\r')),
+            Some('t') => Ok(Escape::Char('\t')),
+            Some(
+                c @ ('\\' | '|' | '.' | '?' | '*' | '+' | '(' | ')' | '{' | '}' | '-' | '[' | ']'
+                | '^' | '$'),
+            ) => Ok(Escape::Char(c)),
             Some(c) => Err(self.unsupported(&format!("the escape \\{c}"))),
             None => Err(self.invalid("a backslash at the end")),
         }
     }
 
+    /// `*`, `+`, `?`, `{n}`, `{n,}` or `{n,m}`.
     fn quantifier(&mut self) -> Result<(), CompileError> {
         match self.rest.peek() {
-            Some('*') => {
+            Some(c @ ('*' | '+' | '?')) => {
+                self.output.push(*c);
                 self.rest.next();
-                self.output.push('*');
             }
             Some('{') => {
                 self.rest.next();
-                let mut digits = String::new();
-                while let Some(digit) = self.rest.next_if(char::is_ascii_digit) {
-                    digits.push(digit);
-                }
-                match self.rest.next() {
-                    Some('}') if !digits.is_empty() => {
-                        self.output.push_str(&format!("{{{digits}}}"));
-                    }
-                    Some(',') if !digits.is_empty() => {
-                        return Err(self.unsupported("a quantifier with a range"));
+                let least = self.digits();
+                let most = match self.rest.next() {
+                    Some('}') => Some(least.clone()),
+                    Some(',') => {
+                        let most = self.digits();
+                        if self.rest.next() != Some('}') {
+                            return Err(self.invalid("an incomplete quantifier"));
+                        }
+                        (!most.is_empty()).then_some(most)
                     }
                     _ => return Err(self.invalid("an incomplete quantifier")),
+                };
+                if least.is_empty() {
+                    return Err(self.invalid("an incomplete quantifier"));
                 }
-            }
-            Some(c @ ('+' | '?')) => {
-                let construct = format!("the quantifier {c}");
-                return Err(self.unsupported(&construct));
+                match most {
+                    Some(most) if most == least => self.output.push_str(&format!("{{{least}}}")),
+                    Some(most) => {
+                        let number = |digits: &str| digits.parse::<u64>().unwrap_or(u64::MAX);
+                        if number(&most) < number(&least) {
+                            return Err(self.invalid("a quantifier with its end before its start"));
+                        }
+                        self.output.push_str(&format!("{{{least},{most}}}"));
+                    }
+                    None => self.output.push_str(&format!("{{{least},}}")),
+                }
             }
             _ => return Ok(()),
         }
@@ -223,6 +273,14 @@ impl Translator<'_> {
             Some('*' | '+' | '{') => Err(self.invalid("two quantifiers in a row")),
             _ => Ok(()),
         }
+    }
+
+    fn digits(&mut self) -> String {
+        let mut digits = String::new();
+        while let Some(digit) = self.rest.next_if(char::is_ascii_digit) {
+            digits.push(digit);
+        }
+        digits
     }
 
     fn literal(&mut self, c: char) {
@@ -288,21 +346,44 @@ mod tests {
     }
 
     #[test]
+    fn wildcards_quantifiers_and_escapes_follow_the_xpath_dialect() {
+        // `.` is anything but a line end.
+        assert!(matches("^.$", "\u{2003}"));
+        for end in ["\n", "\r"] {
+            assert!(!matches("^.$", end));
+        }
+        assert!(matches("^a+b?c{2,}d{1,2}e{0,}$", "aacccdde"));
+        assert!(!matches("^a+$", ""));
+        assert!(!matches("^c{2,}$", "c"));
+        assert!(!matches("^d{1,2}$", "ddd"));
+        assert!(matches(r"^\r?\n\t\.\-\$\\$", "\n\t.-$\\"));
+        assert!(!matches(r"^\.$", "x"));
+    }
+
+    #[test]
+    fn classes_can_be_negated_and_hold_hyphens_at_their_ends() {
+        assert!(matches(r"^[^@\s]+$", "a.b"));
+        for text in ["a b", "a@b", "a\nb"] {
+            assert!(!matches(r"^[^@\s]+$", text), "{text:?}");
+        }
+        assert!(matches("^[a-c+.-]+$", "a+.-c"));
+        assert!(matches("^[-a]+$", "-a"));
+        assert!(matches(r"^[\s-]+$", " -"));
+        assert!(!matches("^[a-c+.-]+$", "d"));
+    }
+
+    #[test]
     fn other_constructs_are_refused_by_name() {
         for (pattern, name) in [
-            (".", "wildcard"),
-            ("a+", "quantifier +"),
-            ("a?", "quantifier ?"),
-            ("a{1,2}", "with a range"),
             ("a*?", "lazy"),
+            ("a+?", "lazy"),
             ("^*", "behind ^"),
             ("a${1}", "behind ^ or $"),
             ("(?i)a", "(?"),
             ("(?:a)", "(?"),
-            ("[^a]", "negated"),
             ("[a-z-[b]]", "hyphen"),
             ("[a-[b]]", "subtraction"),
-            ("[-a]", "hyphen"),
+            ("[a-b-c]", "hyphen"),
             (r"[\d-a]", "hyphen"),
             (r"\w", r"\w"),
             (r"\i", r"\i"),
@@ -310,7 +391,6 @@ mod tests {
             (r"\b", r"\b"),
             (r"\S", r"\S"),
             (r"\p{IsGreek}", r"\p"),
-            (r"\.", r"\."),
             (r"(a)\1", r"\1"),
         ] {
             match Pattern::compile(pattern, 7) {
@@ -343,6 +423,8 @@ mod tests {
             "a{}",
             "a{1",
             "a{,2}",
+            "a{2,1}",
+            "a{1,",
             "[b-a]",
             "\\",
         ] {

@@ -5,9 +5,9 @@
 //! files, so it takes extracted folders from disk.
 //!
 //! What is compared is rule placement: for each invoice, pattern and rule
-//! context, on how many nodes the rule fired. Where a context, or a variable it
-//! uses, still needs XPath of a later milestone, the rule's placement is
-//! undecided; such a gap is counted and listed, never taken as no match.
+//! context, on how many nodes the rule fired. Both files must compile without
+//! problems, and no placement may be undecided. The XSLT functions that no rule
+//! reaches are counted; they are not compiled.
 
 mod corpus;
 
@@ -16,7 +16,6 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use strictinvoice_rules::schematron::{Outcome, Schematron};
-use strictinvoice_rules::{Problem, ProblemKind};
 use strictinvoice_xml::{Document, Limits};
 
 use corpus::{Invoices, files_below, list, read};
@@ -29,6 +28,10 @@ const XRECHNUNG_RULES: &str = "cii/XRechnung-CII-validation.sch";
 /// Checks in each, as the KoSIT XSLT has them.
 const CEN_CHECKS: usize = 806;
 const XRECHNUNG_CHECKS: usize = 74;
+/// `xsl:function`s that no rule reaches: the PEPPOL helpers in the common
+/// XRechnung file. CEN has no function.
+const CEN_UNUSED: usize = 0;
+const XRECHNUNG_UNUSED: usize = 11;
 /// Invoices with fired rules in the baseline, and of them those where a
 /// Schematron step stopped with an error, which are not compared.
 const FIRED_INVOICES: usize = 66;
@@ -56,19 +59,22 @@ fn main() -> ExitCode {
 struct Rules {
     name: &'static str,
     schematron: Schematron,
-    /// The problems that need XPath of a later milestone.
-    later: usize,
 }
 
 fn run(xrechnung: &Path) -> Result<String, String> {
     let cen = corpus::folder(XRECHNUNG, corpus::CEN)?;
     let invoices = Invoices::from_environment(XRECHNUNG)?;
-    let cen = compile("CEN", &cen.join("schematron"), CEN_RULES, CEN_CHECKS)?;
+    let cen = compile(
+        "CEN",
+        &cen.join("schematron"),
+        CEN_RULES,
+        (CEN_CHECKS, CEN_UNUSED),
+    )?;
     let xrechnung = compile(
         "XRechnung",
         &xrechnung.join("schematron"),
         XRECHNUNG_RULES,
-        XRECHNUNG_CHECKS,
+        (XRECHNUNG_CHECKS, XRECHNUNG_UNUSED),
     )?;
     let deviations: Vec<String> = cen
         .schematron
@@ -179,17 +185,23 @@ fn run(xrechnung: &Path) -> Result<String, String> {
     if !differences.is_empty() {
         return Err(differences.join("\n"));
     }
+    if gaps.nodes > 0 || gaps.bounded > 0 {
+        return Err(gaps.summary());
+    }
     Ok(format!(
-        "both rule files compile with no Schematron-level problem ({} and {} problems need \
-         XPath of M15); the CII-SR-282 deviation is recorded; in {compared} invoices every \
-         decided placement equals KoSIT's fired rules; {}",
-        cen.later,
-        xrechnung.later,
+        "both rule files compile without problems ({CEN_UNUSED} and {XRECHNUNG_UNUSED} XSLT \
+         functions are not reached by any rule); the CII-SR-282 deviation is recorded; in \
+         {compared} invoices every placement equals KoSIT's fired rules; {}",
         gaps.summary()
     ))
 }
 
-fn compile(name: &'static str, folder: &Path, main: &str, checks: usize) -> Result<Rules, String> {
+fn compile(
+    name: &'static str,
+    folder: &Path,
+    main: &str,
+    (checks, unused): (usize, usize),
+) -> Result<Rules, String> {
     let mut files = BTreeMap::new();
     for extension in ["sch", "xml"] {
         for path in files_below(folder, extension)? {
@@ -201,11 +213,17 @@ fn compile(name: &'static str, folder: &Path, main: &str, checks: usize) -> Resu
         }
     }
     let schematron = Schematron::compile(main, &files).map_err(|problems| list(&problems))?;
-    let (later, other): (Vec<&Problem>, Vec<&Problem>) =
-        schematron.problems().iter().partition(|it| later(it));
-    if !other.is_empty() {
-        let other: Vec<String> = other.iter().map(ToString::to_string).collect();
-        return Err(format!("{name}: problems:\n{}", other.join("\n")));
+    if !schematron.problems().is_empty() {
+        return Err(format!(
+            "{name}: problems:\n{}",
+            list(schematron.problems())
+        ));
+    }
+    if schematron.unused_functions().len() != unused {
+        return Err(format!(
+            "{name}: {} functions are not reached, not {unused}",
+            schematron.unused_functions().len()
+        ));
     }
     if schematron.source_checks() != checks {
         return Err(format!(
@@ -222,30 +240,7 @@ fn compile(name: &'static str, folder: &Path, main: &str, checks: usize) -> Resu
             return Err(format!("{name}: two contexts have the same hash"));
         }
     }
-    Ok(Rules {
-        name,
-        later: later.len(),
-        schematron,
-    })
-}
-
-/// A problem that M15 removes: an XPath construct that is not supported yet,
-/// or an XSLT function in the rule file.
-fn later(problem: &Problem) -> bool {
-    match &problem.kind {
-        ProblemKind::Unsupported(construct) => {
-            let xpath = [
-                ", in test of assert at byte ",
-                ", in test of report at byte ",
-                ", in context of rule at byte ",
-                ", in value of let at byte ",
-                ", in select of value-of at byte ",
-            ];
-            xpath.iter().any(|place| construct.contains(place))
-                || construct == "foreign element function in schema"
-        }
-        _ => false,
-    }
+    Ok(Rules { name, schematron })
 }
 
 fn pattern_ids(schematron: &Schematron) -> BTreeSet<String> {
@@ -275,7 +270,7 @@ impl Gaps {
             return format!("{compared}; no placement gap");
         }
         format!(
-            "{compared}; {} undecided placements (M15) in {} invoices, at {} contexts: {}",
+            "{compared}; {} undecided placements in {} invoices, at {} contexts: {}",
             self.nodes,
             self.invoices.len(),
             self.contexts.len(),

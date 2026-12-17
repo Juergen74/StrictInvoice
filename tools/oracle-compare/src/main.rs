@@ -5,13 +5,16 @@
 //! `oracle-compare kosit-check` compares the results of the KoSIT validator with
 //! its baseline, `kosit-record` writes that baseline again, and
 //! `kosit-reports FOLDER` also writes the complete reports to a local folder.
+//! `oracle-compare functions-check` runs the reachable XSLT functions of the
+//! XRechnung rules in Saxon on generated values and compares the results with
+//! their baseline; `functions-record` writes that baseline again.
 
 use std::process::ExitCode;
 
 use oracle_compare::{
-    KositSetup, PACKAGE_VARIABLE, Setup, VALIDATOR_VARIABLE, baseline_path, compare_altered,
-    coverage_path, differences, documentation_problems, kosit_baseline_path, kosit_fired_path,
-    kosit_problems, split_fired,
+    FunctionSetup, KositSetup, PACKAGE_VARIABLE, SCHEMATRON_VARIABLE, Setup, VALIDATOR_VARIABLE,
+    baseline_path, compare_altered, coverage_path, differences, documentation_problems,
+    functions_baseline_path, kosit_baseline_path, kosit_fired_path, kosit_problems, split_fired,
 };
 
 fn main() -> ExitCode {
@@ -32,10 +35,13 @@ fn run(mode: &str) -> Result<String, String> {
     if mode.starts_with("kosit-") {
         return kosit(mode);
     }
+    if mode.starts_with("functions-") {
+        return functions(mode);
+    }
     if !["check", "record", "coverage"].contains(&mode) {
         return Err(
             "usage: oracle-compare check | record | coverage | kosit-check | kosit-record \
-             | kosit-reports FOLDER"
+             | kosit-reports FOLDER | functions-check | functions-record"
                 .into(),
         );
     }
@@ -108,6 +114,29 @@ fn kosit(mode: &str) -> Result<String, String> {
     }
 }
 
+fn functions(mode: &str) -> Result<String, String> {
+    if !["functions-check", "functions-record"].contains(&mode) {
+        return Err(format!("unknown mode {mode}"));
+    }
+    let setup = FunctionSetup::from_environment()?.ok_or_else(|| {
+        format!("set {SCHEMATRON_VARIABLE} to the extracted XRechnung Schematron release")
+    })?;
+    let result = setup.run()?;
+    let path = functions_baseline_path();
+    if mode == "functions-record" {
+        let text = format!("{FUNCTIONS_HEADER}{result}");
+        std::fs::write(&path, text).map_err(|error| error.to_string())?;
+        return Ok(format!("recorded {}", path.display()));
+    }
+    let baseline = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+    let changes = differences(&baseline, &result);
+    if changes.is_empty() {
+        Ok("Saxon's results of the XRechnung functions equal the recorded baseline".into())
+    } else {
+        Err(changes.join("\n"))
+    }
+}
+
 fn coverage(setup: &Setup) -> Result<String, String> {
     let result = compare_altered(setup)?;
     let summary = result.summary();
@@ -120,6 +149,16 @@ fn coverage(setup: &Setup) -> Result<String, String> {
     std::fs::write(&path, text).map_err(|error| error.to_string())?;
     Ok(format!("{summary}recorded {}", path.display()))
 }
+
+const FUNCTIONS_HEADER: &str = "\
+# Results of Saxon-HE 12.9 for the XSLT functions of the XRechnung Schematron
+# release 2.6.0 that a rule can reach, as its compiled XSLT has them. Written by
+# `oracle-compare functions-record`. The values are generated, the expressions
+# are written for this comparison; nothing here is official content.
+#
+# expression, function, the expression on a case element with a v per value
+# case, function, Saxon's result or error and the code, values (\\t, \\n, \\r, \\\\)
+";
 
 const COVERAGE_HEADER: &str = "\
 # Assertions and reports that did not fail in any example or altered copy for

@@ -7,6 +7,7 @@
 
 mod ast;
 mod evaluate;
+mod function;
 mod lexer;
 mod parser;
 mod pattern;
@@ -18,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 pub use evaluate::{Budget, Cache, DynamicContext};
+pub use function::{Functions, SequenceType, Source, VariableSource};
 pub use selector::Selector;
 pub use value::Value;
 
@@ -29,6 +31,8 @@ pub struct StaticContext<'a> {
     pub namespaces: &'a BTreeMap<String, String>,
     /// Names of the variables in scope. A later one hides an earlier one.
     pub variables: &'a [&'a str],
+    /// Functions that can be called by their name, besides those of XPath.
+    pub functions: Option<&'a Functions>,
 }
 
 /// A compiled expression.
@@ -84,6 +88,17 @@ impl Expression {
                 && *number < in_scope
             {
                 numbers.insert(*number);
+            }
+        });
+        numbers
+    }
+
+    /// The numbers of the [`Functions`] that the expression calls.
+    pub fn functions(&self) -> BTreeSet<usize> {
+        let mut numbers = BTreeSet::new();
+        self.tree.visit(&mut |expr| {
+            if let ast::Expr::Call(ast::Function::User(call), _) = expr {
+                numbers.insert(call.index);
             }
         });
         numbers
@@ -177,6 +192,20 @@ pub enum EvaluationError {
     Dynamic { code: &'static str, message: String },
     /// The text names the limit.
     LimitReached(&'static str),
+    /// A construct that is only known when evaluating, such as a computed
+    /// regular expression, is not supported. The text names it.
+    Unsupported(String),
+}
+
+impl From<CompileError> for EvaluationError {
+    /// For what is compiled while evaluating.
+    fn from(error: CompileError) -> Self {
+        match error.kind {
+            CompileErrorKind::Invalid(message) => Self::dynamic("FORX0002", message),
+            CompileErrorKind::Unsupported(construct) => Self::Unsupported(construct),
+            CompileErrorKind::LimitReached(limit) => Self::LimitReached(limit),
+        }
+    }
 }
 
 impl EvaluationError {
@@ -191,6 +220,7 @@ impl fmt::Display for EvaluationError {
         match self {
             Self::Dynamic { code, message } => write!(f, "{code}: {message}"),
             Self::LimitReached(limit) => write!(f, "limit reached: {limit}"),
+            Self::Unsupported(construct) => write!(f, "{construct} is not supported"),
         }
     }
 }
@@ -203,3 +233,6 @@ const MAX_NESTING: usize = 64;
 const MAX_TOKENS: usize = 10_000;
 /// Items of one sequence. More than the nodes of the largest invoice.
 const MAX_ITEMS: usize = 2_000_000;
+/// Calls of [`Functions`] inside each other. Each call also nests the
+/// evaluation of its body, so that this limit keeps the stack small.
+const MAX_CALLS: usize = 32;

@@ -32,6 +32,7 @@ fn evaluate_with<T>(
         let context = StaticContext {
             namespaces: &namespaces,
             variables,
+            functions: None,
         };
         match Expression::compile(source, &context) {
             Ok(expression) => expression,
@@ -45,6 +46,7 @@ fn evaluate_with<T>(
         documents: &documents,
         budget: &unlimited,
         cache: None,
+        functions: None,
     };
     let variable = compile("c", &[]);
     let variables = match variable.evaluate(&context) {
@@ -84,6 +86,7 @@ fn evaluate(source: &str) -> String {
         }
         Err(EvaluationError::Dynamic { code, .. }) => code.to_owned(),
         Err(EvaluationError::LimitReached(limit)) => limit.to_owned(),
+        Err(EvaluationError::Unsupported(construct)) => construct,
     })
 }
 
@@ -522,5 +525,130 @@ fn kept_parts_and_indexes_give_the_same_results() {
         ("(//h)[1] + (//t)[1]", "FORG0001"),
         ("//g[h = 1 div 0]", "FOAR0001"),
         ("//zz[h = 1 div 0]", ""),
+    ]);
+}
+
+#[test]
+fn conditional_expressions_evaluate_one_branch() {
+    check(&[
+        ("if (c) then 1 else 1 div 0", "integer 1"),
+        ("if (zz) then 1 div 0 else 'b'", "string \"b\""),
+        ("if (e) then 'node' else 'none'", "string \"node\""),
+        ("if ('') then 1 else 2", "integer 2"),
+        ("if ((1, 2)) then 1 else 2", "FORG0006"),
+    ]);
+}
+
+#[test]
+fn more_axes_and_node_tests() {
+    check(&[
+        ("g/h/preceding-sibling::*", "h@125"),
+        ("g[1]/h[2]/preceding-sibling::h[1]", "h@125"),
+        ("count(n/@b/preceding-sibling::*)", "integer 0"),
+        ("self::r", "r@0"),
+        ("c/self::c", "c@15, c@25"),
+        ("c/self::b", ""),
+        ("n/text()", "text@87"),
+        ("count(text())", "integer 0"),
+        ("p:*", "q@110"),
+        ("count(*/p:*)", "integer 0"),
+    ]);
+}
+
+#[test]
+fn computed_predicates_are_positions_or_conditions() {
+    check(&[
+        ("c[number('2')]", "c@25"),
+        ("c[1 + 1]", "c@25"),
+        ("c[1.5]", ""),
+        ("c[string-length(.) - 2]", "c@15"),
+        ("c[$x]", "c@15, c@25"),
+        ("c[(zz, 1)[1]]", "c@15"),
+        ("c[(., 1)[1]]", "c@15, c@25"),
+        ("g/h[last()]", "h@133, h@148"),
+        ("(.//h)[last()]", "h@159"),
+        ("(.//h)[zz][last()]", ""),
+    ]);
+}
+
+#[test]
+fn functions_the_official_rules_use() {
+    check(&[
+        ("boolean(zz)", "boolean false"),
+        ("boolean(c)", "boolean true"),
+        ("boolean('')", "boolean false"),
+        ("string(b)", "string \"119.1\""),
+        ("string(zz)", "string \"\""),
+        ("string(1.50)", "string \"1.5\""),
+        ("string(c)", "XPTY0004"),
+        ("b/string()", "string \"119.1\""),
+        ("name(p:q)", "string \"p:q\""),
+        ("p:q/name()", "string \"p:q\""),
+        ("name(n/@b)", "string \"b\""),
+        ("name(n/text())", "string \"\""),
+        ("name(zz)", "string \"\""),
+        ("name(c)", "XPTY0004"),
+        ("name(1)", "XPTY0004"),
+        ("ends-with('abc', 'bc')", "boolean true"),
+        ("starts-with('abc', 'bc')", "boolean false"),
+        ("starts-with(zz, '')", "boolean true"),
+        ("count(distinct-values((c, c, '0.1')))", "integer 2"),
+        (
+            "count(distinct-values((1, 1.0, number('1'), 'a', true())))",
+            "integer 3",
+        ),
+        (
+            "count(distinct-values((number('x'), number('y'))))",
+            "integer 1",
+        ),
+        (
+            "distinct-values((c, '0.1'))",
+            "untyped \"0.1\", untyped \"0.2\"",
+        ),
+        ("xs:integer('12')", "integer 12"),
+        ("xs:integer(' -0012 ')", "integer -12"),
+        ("xs:integer('1.5')", "FORG0001"),
+        ("xs:integer(2.9)", "integer 2"),
+        ("xs:integer(0 - 2.9)", "integer -2"),
+        ("xs:integer(number('x'))", "FOCA0002"),
+        ("xs:integer(zz)", ""),
+        ("10 mod 3", "integer 1"),
+        ("(0 - 10) mod 3", "integer -1"),
+        ("10 mod (0 - 3)", "integer 1"),
+        ("5.5 mod 2", "decimal 1.5"),
+        ("1 mod 0", "FOAR0001"),
+        ("number('5.5') mod 2", "double 1.5"),
+        (
+            "xs:integer('123456789012345678901234567890123456') mod 97",
+            "integer 21",
+        ),
+        ("2 lt 3", "boolean true"),
+        ("2 gt 3", "boolean false"),
+        ("3 ge 3", "boolean true"),
+        ("replace('a b\tc', '\\s', '')", "string \"abc\""),
+        ("replace('aaa', 'a*', 'x')", "FORX0003"),
+        ("string-join(('a', 'b', c), '-')", "string \"a-b-0.1-0.2\""),
+        ("string-join((), '-')", "string \"\""),
+        ("string-join((1, 2), '')", "XPTY0004"),
+        (
+            "string-to-codepoints('A\u{20ac}')",
+            "integer 65, integer 8364",
+        ),
+        ("string-to-codepoints('')", ""),
+        ("substring('12345', 2)", "string \"2345\""),
+        ("substring('12345', number('x'))", "string \"\""),
+    ]);
+}
+
+#[test]
+fn computed_regular_expressions() {
+    check(&[
+        ("matches('a1', concat('^a', '\\d$'))", "boolean true"),
+        ("matches('a1', string(zz))", "boolean true"),
+        ("matches('a', concat('(', ''))", "FORX0002"),
+        (
+            "matches('a', concat('\\p', '{L}'))",
+            "regular expression: the escape \\p",
+        ),
     ]);
 }

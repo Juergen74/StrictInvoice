@@ -26,6 +26,8 @@ pub(crate) enum Expr {
     /// The variables take the next free positions, one after the other.
     Bind(Binder, Vec<Expr>, usize, Box<Expr>),
     CastAsBoolean(Box<Expr>),
+    /// `if (condition) then a else b`
+    If(Box<Expr>, Box<Expr>, Box<Expr>),
     Call(Function, Vec<Expr>),
     /// A value with predicates, which count over the whole value.
     Filter(Box<Expr>, Vec<Predicate>),
@@ -62,6 +64,7 @@ pub(crate) enum Arithmetic {
     Subtract,
     Multiply,
     Divide,
+    Modulo,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +106,9 @@ pub(crate) enum Axis {
     Parent,
     Ancestor,
     DescendantOrSelf,
+    /// `self::`
+    Itself,
+    PrecedingSibling,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +116,10 @@ pub(crate) enum NodeTest {
     AnyNode,
     /// `*`
     AnyName,
+    /// `prefix:*`
+    AnyLocal(Option<String>),
+    /// `text()`
+    Text,
     Name {
         namespace: Option<String>,
         local: String,
@@ -118,34 +128,67 @@ pub(crate) enum NodeTest {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Predicate {
-    /// A literal number. No other predicate can be numeric.
+    /// A literal number.
     Position(usize),
+    /// `[last()]`
+    Last,
+    /// A value that cannot be a number.
     Condition(Expr),
+    /// A value that may be a number, which then is a position, as in
+    /// `[$i + 1]`. Known only when it is evaluated.
+    Value(Expr),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Function {
     Abs,
+    Boolean,
     Concat,
     Contains,
     Count,
     Decimal,
     /// The file name is known when compiling.
     Document(String),
+    DistinctValues,
+    EndsWith,
     Exists,
     False,
+    /// `xs:integer`
+    Integer,
     Matches(Pattern),
+    /// `matches` with a pattern that is computed.
+    MatchesComputed,
+    /// The name as written, with its prefix.
+    Name,
     NormalizeSpace,
     Not,
     Number,
+    /// The replacement has no groups.
+    Replace(Pattern, String),
     Round,
+    StartsWith,
+    String,
+    StringJoin,
     StringLength,
+    StringToCodepoints,
     Substring,
     SubstringAfter,
     Sum,
     Tokenize(Pattern),
     True,
     UpperCase,
+    /// A function of the rules, see [`crate::Functions`].
+    User(Box<UserCall>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct UserCall {
+    /// Its number in the [`crate::Functions`].
+    pub(crate) index: usize,
+    /// As written, for the display.
+    pub(crate) name: String,
+    /// From its declared type.
+    pub(crate) kind: Kind,
 }
 
 /// What is known about the items of a value before evaluation.
@@ -184,6 +227,12 @@ impl Expr {
                 body.visit(found);
             }
             Self::CastAsBoolean(value) | Self::Shared(value, _) => value.visit(found),
+            Self::If(condition, then, otherwise) => {
+                condition.visit(found);
+                then.visit(found);
+                otherwise.visit(found);
+            }
+
             Self::Lookup(value, condition, ..) => {
                 value.visit(found);
                 condition.visit(found);
@@ -208,6 +257,14 @@ impl Expr {
     pub(crate) fn kind(&self, scope: &[(String, Kind)]) -> Kind {
         match self {
             Self::Integer(_) | Self::Decimal(_) | Self::Arithmetic(..) => Kind::Number,
+            Self::If(_, then, otherwise) => {
+                let kind = then.kind(scope);
+                if kind == otherwise.kind(scope) {
+                    kind
+                } else {
+                    Kind::Unknown
+                }
+            }
             Self::String(_)
             | Self::Or(_)
             | Self::And(_)
@@ -243,7 +300,7 @@ impl Expr {
 
 fn visit_predicates<'e>(predicates: &'e [Predicate], found: &mut impl FnMut(&'e Expr)) {
     for predicate in predicates {
-        if let Predicate::Condition(expr) = predicate {
+        if let Predicate::Condition(expr) | Predicate::Value(expr) = predicate {
             expr.visit(found);
         }
     }
@@ -256,47 +313,70 @@ impl Function {
             Self::Abs
             | Self::Count
             | Self::Decimal
+            | Self::Integer
             | Self::Number
             | Self::Round
             | Self::StringLength
+            | Self::StringToCodepoints
             | Self::Sum => Kind::Number,
-            Self::Concat
+            Self::Boolean
+            | Self::Concat
             | Self::Contains
+            | Self::EndsWith
             | Self::Exists
             | Self::False
             | Self::Matches(_)
+            | Self::MatchesComputed
+            | Self::Name
             | Self::NormalizeSpace
             | Self::Not
+            | Self::Replace(..)
+            | Self::StartsWith
+            | Self::String
+            | Self::StringJoin
             | Self::Substring
             | Self::SubstringAfter
             | Self::Tokenize(_)
             | Self::True
             | Self::UpperCase => Kind::OtherAtomic,
+            Self::DistinctValues => Kind::Unknown,
+            Self::User(call) => call.kind,
         }
     }
 
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         match self {
             Self::Abs => "abs",
+            Self::Boolean => "boolean",
             Self::Concat => "concat",
             Self::Contains => "contains",
             Self::Count => "count",
             Self::Decimal => "xs:decimal",
+            Self::DistinctValues => "distinct-values",
             Self::Document(_) => "document",
+            Self::EndsWith => "ends-with",
             Self::Exists => "exists",
             Self::False => "false",
-            Self::Matches(_) => "matches",
+            Self::Integer => "xs:integer",
+            Self::Matches(_) | Self::MatchesComputed => "matches",
+            Self::Name => "name",
             Self::NormalizeSpace => "normalize-space",
             Self::Not => "not",
             Self::Number => "number",
+            Self::Replace(..) => "replace",
             Self::Round => "round",
+            Self::StartsWith => "starts-with",
+            Self::String => "string",
+            Self::StringJoin => "string-join",
             Self::StringLength => "string-length",
+            Self::StringToCodepoints => "string-to-codepoints",
             Self::Substring => "substring",
             Self::SubstringAfter => "substring-after",
             Self::Sum => "sum",
             Self::Tokenize(_) => "tokenize",
             Self::True => "true",
             Self::UpperCase => "upper-case",
+            Self::User(call) => &call.name,
         }
     }
 }
@@ -321,6 +401,7 @@ impl fmt::Display for Expr {
                         Arithmetic::Subtract => "-",
                         Arithmetic::Multiply => "*",
                         Arithmetic::Divide => "div",
+                        Arithmetic::Modulo => "mod",
                     };
                     write!(f, " {operator} {operand})")
                 })
@@ -361,6 +442,10 @@ impl fmt::Display for Expr {
                 write!(f, " {end} {body})")
             }
             Self::CastAsBoolean(value) => write!(f, "({value} cast as xs:boolean)"),
+            Self::If(condition, then, otherwise) => {
+                write!(f, "(if ({condition}) then {then} else {otherwise})")
+            }
+
             Self::Shared(value, _) => write!(f, "shared({value})"),
             Self::Lookup(value, condition, ..) => write!(f, "lookup({value}[{condition}])"),
             Self::SomeEqual(some) => write!(f, "indexed{}", some.fallback),
@@ -376,6 +461,14 @@ impl fmt::Display for Expr {
                         f.write_str(", ")?;
                         quoted(f, pattern.source())?;
                     }
+                    Function::Replace(pattern, replacement) => {
+                        f.write_str(", ")?;
+                        quoted(f, pattern.source())?;
+                        f.write_str(", ")?;
+                        quoted(f, replacement)?;
+                    }
+                    // The number tells functions of the same name apart.
+                    Function::User(call) => write!(f, "#{}", call.index)?,
                     _ => {}
                 }
                 f.write_str(")")
@@ -413,10 +506,17 @@ impl fmt::Display for Step {
             Axis::Parent => "parent::",
             Axis::Ancestor => "ancestor::",
             Axis::DescendantOrSelf => "descendant-or-self::",
+            Axis::Itself => "self::",
+            Axis::PrecedingSibling => "preceding-sibling::",
         })?;
         match test {
             NodeTest::AnyNode => f.write_str("node()")?,
             NodeTest::AnyName => f.write_str("*")?,
+            NodeTest::AnyLocal(namespace) => {
+                let namespace = namespace.as_deref().unwrap_or_default();
+                write!(f, "Q{{{namespace}}}*")?;
+            }
+            NodeTest::Text => f.write_str("text()")?,
             NodeTest::Name { namespace, local } => {
                 let namespace = namespace.as_deref().unwrap_or_default();
                 write!(f, "Q{{{namespace}}}{local}")?;
@@ -430,7 +530,9 @@ impl fmt::Display for Predicate {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Position(position) => write!(f, "[{position}]"),
+            Self::Last => f.write_str("[last()]"),
             Self::Condition(expr) => write!(f, "[{expr}]"),
+            Self::Value(expr) => write!(f, "[value {expr}]"),
         }
     }
 }
