@@ -41,3 +41,34 @@ Java is a failure.
 The ZIP is read in memory, and altered copies are never written to disk. The files
 in `baseline` hold names, hashes, counts, line numbers, rule IDs, element paths
 and error codes, never package content.
+
+## XRechnung: the KoSIT validator
+
+`KositRun.java` runs the KoSIT validator, with the official XRechnung
+configuration, as a comparison oracle. It is never part of StrictInvoice.
+
+| Variable | Meaning |
+|---|---|
+| `STRICTINVOICE_KOSIT_VALIDATOR` | Path of `validator-1.6.3-standalone.jar` |
+| `STRICTINVOICE_KOSIT_CONFIGURATION` | Path of `xrechnung-3.0.2-validator-configuration-2026-08-31.zip` |
+| `STRICTINVOICE_XRECHNUNG_TESTSUITE` | Path of `xrechnung-3.0.2-testsuite-2026-08-31.zip` |
+| `STRICTINVOICE_CEN_CII` | Path of the CEN CII release 1.3.16 ZIP |
+| `STRICTINVOICE_ZUGFERD_PACKAGE` | As above, for its four XRechnung examples |
+
+```bash
+cargo run -p oracle-compare -- kosit-check
+cargo run -p oracle-compare -- kosit-record
+cargo run -p oracle-compare -- kosit-reports /some/local/folder
+```
+
+The sources and hashes of these files are in `docs/XRECHNUNG_REVIEW.md`,
+section 2, and `docs/VALIDATION_REQUIREMENTS.md`, section 9. The configuration
+is unpacked into a temporary folder, because the validator loads it from files,
+and deleted afterwards. The invoices and their altered copies stay in memory.
+
+`kosit-record` writes `baseline/kosit-xrechnung-2026-08-31.tsv`, but only if the
+claims K1 to K9 of `VALIDATION_REQUIREMENTS.md`, section 9, hold. `kosit-check`
+and the test `kosit_baseline` fail on any difference. `kosit-reports` also
+writes each complete report to the folder given, for inspection; never put that
+folder in the repository. Without the first variable the test prints `SKIPPED`;
+with it, a missing file is a failure.

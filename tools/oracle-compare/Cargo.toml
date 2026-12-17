@@ -17,6 +17,10 @@ harness = false
 name = "end_to_end"
 harness = false
 
+[[test]]
+name = "kosit_baseline"
+harness = false
+
 [dependencies]
 strictinvoice.workspace = true
 

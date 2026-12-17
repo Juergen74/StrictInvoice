@@ -2,12 +2,15 @@
 //! `oracle-compare record` writes the baseline again.
 //! `oracle-compare coverage` compares StrictInvoice with the official results for
 //! altered examples, and writes the list of assertions that never fail.
+//! `oracle-compare kosit-check` compares the results of the KoSIT validator with
+//! its baseline, `kosit-record` writes that baseline again, and
+//! `kosit-reports FOLDER` also writes the complete reports to a local folder.
 
 use std::process::ExitCode;
 
 use oracle_compare::{
-    PACKAGE_VARIABLE, Setup, baseline_path, compare_altered, coverage_path, differences,
-    documentation_problems,
+    KositSetup, PACKAGE_VARIABLE, Setup, VALIDATOR_VARIABLE, baseline_path, compare_altered,
+    coverage_path, differences, documentation_problems, kosit_baseline_path, kosit_problems,
 };
 
 fn main() -> ExitCode {
@@ -25,8 +28,15 @@ fn main() -> ExitCode {
 }
 
 fn run(mode: &str) -> Result<String, String> {
+    if mode.starts_with("kosit-") {
+        return kosit(mode);
+    }
     if !["check", "record", "coverage"].contains(&mode) {
-        return Err("usage: oracle-compare check | record | coverage".into());
+        return Err(
+            "usage: oracle-compare check | record | coverage | kosit-check | kosit-record \
+             | kosit-reports FOLDER"
+                .into(),
+        );
     }
     let setup = Setup::from_environment()?
         .ok_or_else(|| format!("set {PACKAGE_VARIABLE} to the official ZIP"))?;
@@ -48,6 +58,41 @@ fn run(mode: &str) -> Result<String, String> {
     let changes = differences(&baseline, &result);
     if changes.is_empty() {
         Ok("the official results equal the recorded baseline".into())
+    } else {
+        Err(changes.join("\n"))
+    }
+}
+
+fn kosit(mode: &str) -> Result<String, String> {
+    if !["kosit-check", "kosit-record", "kosit-reports"].contains(&mode) {
+        return Err(format!("unknown mode {mode}"));
+    }
+    let setup = KositSetup::from_environment()?
+        .ok_or_else(|| format!("set {VALIDATOR_VARIABLE} to the KoSIT validator JAR"))?;
+    let folder = std::env::args().nth(2).map(std::path::PathBuf::from);
+    if mode == "kosit-reports" && folder.as_ref().is_none_or(|f| !f.is_dir()) {
+        return Err("kosit-reports needs an existing local folder".into());
+    }
+    let reports = if mode == "kosit-reports" {
+        folder.as_deref()
+    } else {
+        None
+    };
+    let result = setup.run(reports)?;
+    let problems = kosit_problems(&result);
+    if !problems.is_empty() {
+        return Err(problems.join("\n"));
+    }
+    let path = kosit_baseline_path();
+    if mode == "kosit-record" {
+        let text = format!("{KOSIT_HEADER}{result}");
+        std::fs::write(&path, text).map_err(|error| error.to_string())?;
+        return Ok(format!("recorded {}", path.display()));
+    }
+    let baseline = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+    let changes = differences(&baseline, &result);
+    if changes.is_empty() {
+        Ok("the KoSIT results equal the recorded baseline".into())
     } else {
         Err(changes.join("\n"))
     }
@@ -93,4 +138,18 @@ const HEADER: &str = "\
 # source: profile, patterns, rules, asserts, reports, comparison of .sch and XSLT
 # example and control: profile, name, SHA-256, XSD, distinct rules fired, rule
 #   firings, check instances, failed errors, failed warnings, reports
+";
+
+const KOSIT_HEADER: &str = "\
+# Results of the KoSIT validator 1.6.3 with the XRechnung configuration of
+# 2026-08-31, not of StrictInvoice. Written by `oracle-compare kosit-record`.
+# Only names, hashes, codes, levels and counts; no invoice content.
+# meta: name, SHA-256 of the supplied file
+# scenario: position, name, Schematron steps, overrides as code=level
+# invoice: label, SHA-256, guideline IDs (\\s is a space), positions of all
+#   scenarios whose match is true, selected scenario, steps with their valid
+#   flag, processing errors, effective errors/warnings/information, assessment
+#   in the report, accept recommendation of the Java API
+# finding: label, step, code, level in the report, level after the overrides
+#   as the report's table shows it, count
 ";
