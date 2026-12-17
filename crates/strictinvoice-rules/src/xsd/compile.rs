@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use strictinvoice_xml::{Document, Limits, Node, NodeKind};
 
 use super::model::{Attribute, ComplexType, Component, Content, ExpandedName, Particle, TypeRef};
+use super::simple::{Builtin, Decision};
 use super::{Schema, SimpleType};
 use crate::tree::{self, MAX_FILE_BYTES, elements, has_text, is_space};
 use crate::{Problem, ProblemKind};
@@ -108,7 +109,8 @@ impl<'a> Source<'a> {
             report(&root, ProblemKind::Invalid(message.into()));
             return None;
         }
-        let known = ["targetNamespace", "elementFormDefault"];
+        // The version of the schema document is information only.
+        let known = ["targetNamespace", "elementFormDefault", "version"];
         for problem in unknown_attributes(&root, &known) {
             report(&root, problem);
             usable = false;
@@ -408,8 +410,8 @@ impl<'s, 'a> Compiler<'s, 'a> {
             return Err(self.invalid(source, node, message));
         };
         if namespace == XML_SCHEMA {
-            return match SimpleType::from_name(local) {
-                Some(simple) => Ok(TypeRef::Simple(simple)),
+            return match Builtin::from_name(local) {
+                Some(builtin) => Ok(TypeRef::Simple(SimpleType::builtin(builtin))),
                 None => Err(self.unsupported(source, node, format!("type {reference}"))),
             };
         }
@@ -489,10 +491,73 @@ impl<'s, 'a> Compiler<'s, 'a> {
         }
         self.no_text(source, &restriction);
         let mut result = base;
+        let (mut min, mut max) = (None, None);
         for facet in elements(&restriction) {
-            result = Err(self.unsupported(source, &facet, format!("facet {}", display(&facet))));
+            let slot = match schema_name(&facet) {
+                Some("minLength") => &mut min,
+                Some("maxLength") => &mut max,
+                _ => {
+                    let construct = format!("facet {}", display(&facet));
+                    result = Err(self.unsupported(source, &facet, construct));
+                    continue;
+                }
+            };
+            match self.length(source, &facet) {
+                Ok(_) if slot.is_some() => {
+                    let message = format!("{} occurs twice", display(&facet));
+                    result = Err(self.invalid(source, &facet, message));
+                }
+                Ok(value) => *slot = Some(value),
+                Err(reported) => result = Err(reported),
+            }
         }
-        result
+        let base = result?;
+        if min.is_none() && max.is_none() {
+            return Ok(base);
+        }
+        if !base.has_length() {
+            let construct = format!("minLength or maxLength on {base}");
+            return Err(self.unsupported(source, &restriction, construct));
+        }
+        base.with_length(min, max).ok_or_else(|| {
+            let message = "the length bounds are not within those of the base type";
+            self.invalid(source, &restriction, message)
+        })
+    }
+
+    /// The value of a `minLength` or `maxLength` facet: an
+    /// `xs:nonNegativeInteger`, with white space around it, an optional sign
+    /// and leading zeros. `-0` is zero. A value beyond `usize::MAX` is valid
+    /// XSD but not supported here.
+    fn length(&mut self, source: &Source<'_>, facet: &Node<'_, '_>) -> Checked<usize> {
+        self.known_attributes(source, facet, &["value"])?;
+        self.no_children(source, facet);
+        let value = self.required(source, facet, "value")?;
+        let text = value.trim_matches(is_space);
+        let (negative, digits) = match text.as_bytes().first() {
+            Some(b'+') => (false, &text[1..]),
+            Some(b'-') => (true, &text[1..]),
+            _ => (false, text),
+        };
+        if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            let message = format!("value={value:?} is not a non-negative integer");
+            return Err(self.invalid(source, facet, message));
+        }
+        let significant = digits.trim_start_matches('0');
+        if negative && !significant.is_empty() {
+            let message = format!("value={value:?} is negative");
+            return Err(self.invalid(source, facet, message));
+        }
+        if significant.is_empty() {
+            return Ok(0);
+        }
+        match significant.parse() {
+            Ok(number) => Ok(number),
+            Err(_) => {
+                let construct = format!("{} value={value:?} beyond {}", display(facet), usize::MAX);
+                Err(self.unsupported(source, facet, construct))
+            }
+        }
     }
 
     /// Compiles a complex type into its place.
@@ -575,7 +640,7 @@ impl<'s, 'a> Compiler<'s, 'a> {
     }
 
     fn attribute(&mut self, source: &Source<'_>, node: &Node<'_, '_>) -> Checked<Attribute> {
-        self.known_attributes(source, node, &["name", "type", "use", "default"])?;
+        self.known_attributes(source, node, &["name", "type", "use", "default", "fixed"])?;
         self.no_children(source, node);
         let name = self.required(source, node, "name")?;
         let value = self.simple_reference(source, node, "type").ok();
@@ -587,12 +652,32 @@ impl<'s, 'a> Compiler<'s, 'a> {
                 return Err(self.unsupported(source, node, construct));
             }
         };
+        let fixed = tree::attribute(node, "fixed");
+        if let Some(fixed) = &fixed {
+            if attribute(node, "default").is_some() {
+                return Err(self.invalid(source, node, "an attribute has a default and is fixed"));
+            }
+            match value {
+                Some(value) if !value.compares_as_text() => {
+                    let construct = format!("fixed value of an attribute of type {value}");
+                    return Err(self.unsupported(source, node, construct));
+                }
+                Some(value) if value.check(fixed) != Decision::Valid => {
+                    return Err(self.invalid(
+                        source,
+                        node,
+                        "the fixed value does not fit the type",
+                    ));
+                }
+                _ => {}
+            }
+        }
         // It is only checked, and never added to the document.
         if let Some(default) = attribute(node, "default") {
             if required {
                 self.invalid(source, node, "a required attribute has a default");
             }
-            if value.is_some_and(|value| !value.accepts(&default)) {
+            if value.is_some_and(|value| value.check(&default) != Decision::Valid) {
                 self.invalid(source, node, "the default does not fit the type");
             }
         }
@@ -600,6 +685,7 @@ impl<'s, 'a> Compiler<'s, 'a> {
             name,
             value,
             required,
+            fixed,
         })
     }
 

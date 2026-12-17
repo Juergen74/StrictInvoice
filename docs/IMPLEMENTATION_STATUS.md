@@ -33,7 +33,8 @@ limits are based on measurements, and four targets were fuzzed (M10).
 | All five profiles (M9) | Implemented |
 | Hardening (M10) | Implemented |
 | XRechnung design review (M11) | Report reviewed: [XRECHNUNG_REVIEW.md](XRECHNUNG_REVIEW.md) |
-| Official KoSIT baseline (M12) | Implemented, awaiting review. A development oracle only; StrictInvoice does not validate XRechnung yet |
+| Official KoSIT baseline (M12) | Implemented. A development oracle only |
+| CII D16B schema (M13) | Implemented, awaiting review. The schema compiles and its results equal KoSIT's schema step; StrictInvoice does not validate XRechnung yet |
 
 Status values: Implemented, Partial, Unsupported, Not yet implemented, Not
 applicable.
@@ -600,3 +601,25 @@ The run takes about ten seconds. Complete reports are written only by
   XRechnung step. See VALIDATION_REQUIREMENTS.md, section 9.
 - The UBL scenarios.
 - The validator in CI. `kosit_baseline` reports SKIPPED there.
+
+## M13 in detail
+
+| Part | What exists and was tested |
+|---|---|
+| `version` on `xs:schema` | Accepted. Unit test |
+| `fixed` on attributes | For `xs:token` and `xs:string` types, compared as values; any other type is unsupported by name. A wrong value gives `SI-XSD-NOT-FIXED-VALUE`. Unit tests with the measured cases, a fixed value with a default, and one that does not fit |
+| `minLength`, `maxLength` | On `xs:token` and `xs:string`, in characters, narrowing only. The value is read as `xs:nonNegativeInteger` (`+`, leading zeros, `-0`); a value beyond `usize` is unsupported. Unit tests for the bounds, white space, characters outside the BMP, the value forms, and wrong facets |
+| `xs:date`, `xs:dateTime` | Unit tests with 55 values measured with Xerces and libxml2 |
+| `xs:anyURI` | Three outcomes: valid, invalid, or undecided where the oracles disagree. 42 unit-test values; checked offline on about 8,400 values against both oracles with no contradiction |
+| `UndecidedReason::Value` | An undecided value counts its node as undecided, never as a violation. Unit test |
+| `official_d16b` | Compiles the D16B schema of the configuration with no problem, and equals KoSIT's `val-xsd` on all 69 invoices of the M12 baseline that reached that step. Fails if any node of them is undecided, naming the nodes and reasons. Reports SKIPPED without `STRICTINVOICE_KOSIT_FOLDER` |
+
+Details are in [VALIDATION_REQUIREMENTS.md](VALIDATION_REQUIREMENTS.md),
+section 6.8, with two new known differences in section 8.
+
+### Not covered
+
+- The D16B schema is not loaded by the package loader or used by the public
+  API. That needs the KoSIT scenarios (M15 and later).
+- Other facets, `fixed` on elements or on other types, and `xs:time` stay
+  unsupported by name.

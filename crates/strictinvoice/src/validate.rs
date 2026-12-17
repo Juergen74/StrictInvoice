@@ -182,6 +182,7 @@ impl<'v> Run<'v> {
             let feature = match reason {
                 UndecidedReason::SchemaProblem => "something in the schema of this element",
                 UndecidedReason::InstanceType => "xsi:type",
+                UndecidedReason::Value => "a value outside the decided forms of its type",
             };
             self.gaps.push(Gap {
                 scope: GapScope::XsdNode(location),

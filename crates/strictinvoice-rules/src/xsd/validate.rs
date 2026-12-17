@@ -3,6 +3,7 @@ use std::fmt;
 use strictinvoice_xml::{Document, Node, NodeKind};
 
 use super::model::{Attribute, Component, Content, ExpandedName, Particle, TypeRef};
+use super::simple::Decision;
 use super::{Schema, SimpleType};
 use crate::tree::{elements, has_text};
 
@@ -44,6 +45,9 @@ pub enum UndecidedReason {
     SchemaProblem,
     /// `xsi:type` is not supported.
     InstanceType,
+    /// The value is outside the forms of its type that are decided. Only
+    /// `xs:anyURI` has such values.
+    Value,
 }
 
 #[derive(Debug, Clone)]
@@ -74,6 +78,8 @@ pub enum ViolationKind<'a> {
     MissingAttribute(&'a str),
     /// The text does not fit the type.
     InvalidValue(SimpleType),
+    /// The attribute must have this value.
+    NotFixedValue(&'a str),
 }
 
 impl fmt::Display for Violation<'_> {
@@ -99,6 +105,9 @@ impl fmt::Display for Violation<'_> {
             }
             ViolationKind::InvalidValue(expected) => {
                 write!(f, "the value of {name} is not an {expected}")
+            }
+            ViolationKind::NotFixedValue(fixed) => {
+                write!(f, "the attribute {name} must have the value {fixed:?}")
             }
         }
     }
@@ -198,18 +207,23 @@ impl<'a> Validator<'a> {
             Shape::Text(_, attributes) => attributes,
             _ => &[],
         };
-        let mut valid = self.attributes(element, declared);
-        valid &= match shape {
+        let attributes_valid = self.attributes(element, declared);
+        let decision = match shape {
             Shape::Text(simple, _) => self.text(element, simple),
-            Shape::Sequence(particles) => self.sequence(element, particles),
-            Shape::Choice(particles) => self.choice(element, particles),
-            Shape::Empty => self.empty(element),
-            Shape::Undecided => false,
+            Shape::Sequence(particles) => self.sequence(element, particles).into(),
+            Shape::Choice(particles) => self.choice(element, particles).into(),
+            Shape::Empty => self.empty(element).into(),
+            Shape::Undecided => Decision::Invalid,
         };
-        if valid {
-            self.outcome.valid_count += 1;
-        } else {
-            self.outcome.violating_count += 1;
+        match (attributes_valid, decision) {
+            (true, Decision::Valid) => self.outcome.valid_count += 1,
+            // Only the text is undecided. Attributes and children are counted.
+            (true, Decision::Undecided) => {
+                let reason = UndecidedReason::Value;
+                self.outcome.undecided.push((element, reason));
+                self.outcome.undecided_count += 1;
+            }
+            _ => self.outcome.violating_count += 1,
         }
     }
 
@@ -229,16 +243,30 @@ impl<'a> Validator<'a> {
                 // A hint for other programs. It is never followed.
                 None if located => None,
                 None => Some(ViolationKind::UnexpectedAttribute),
-                Some(known) => match known.value {
-                    Some(simple) if simple.accepts(&attribute.string_value()) => None,
-                    Some(simple) => Some(ViolationKind::InvalidValue(simple)),
-                    None => {
-                        let reason = UndecidedReason::SchemaProblem;
-                        self.outcome.undecided.push((attribute, reason));
-                        self.outcome.undecided_count += 1;
-                        continue;
+                Some(known) => {
+                    let text = attribute.string_value();
+                    let decision = known.value.map(|simple| (simple, simple.check(&text)));
+                    match decision {
+                        Some((simple, Decision::Invalid)) => {
+                            Some(ViolationKind::InvalidValue(simple))
+                        }
+                        Some((simple, Decision::Valid)) => match &known.fixed {
+                            Some(fixed) if !simple.same_value(fixed, &text) => {
+                                Some(ViolationKind::NotFixedValue(fixed))
+                            }
+                            _ => None,
+                        },
+                        Some((_, Decision::Undecided)) | None => {
+                            let reason = match decision {
+                                None => UndecidedReason::SchemaProblem,
+                                Some(_) => UndecidedReason::Value,
+                            };
+                            self.outcome.undecided.push((attribute, reason));
+                            self.outcome.undecided_count += 1;
+                            continue;
+                        }
                     }
-                },
+                }
             };
             match violation {
                 None => self.outcome.valid_count += 1,
@@ -259,18 +287,21 @@ impl<'a> Validator<'a> {
         complete
     }
 
-    fn text(&mut self, element: Node<'a, 'a>, simple: SimpleType) -> bool {
+    fn text(&mut self, element: Node<'a, 'a>, simple: SimpleType) -> Decision {
         let mut valid = true;
         for child in elements(&element) {
             self.unexpected(child, ViolationKind::UnexpectedElement);
             valid = false;
         }
         // With a child element, there is no text that could be checked.
-        if valid && !simple.accepts(&element.string_value()) {
-            self.violation(element, ViolationKind::InvalidValue(simple));
-            valid = false;
+        if !valid {
+            return Decision::Invalid;
         }
-        valid
+        let decision = simple.check(&element.string_value());
+        if decision == Decision::Invalid {
+            self.violation(element, ViolationKind::InvalidValue(simple));
+        }
+        decision
     }
 
     fn empty(&mut self, element: Node<'a, 'a>) -> bool {

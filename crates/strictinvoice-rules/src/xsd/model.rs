@@ -66,6 +66,8 @@ pub(super) struct Attribute {
     /// `None` if the type has a problem.
     pub value: Option<SimpleType>,
     pub required: bool,
+    /// The only value the attribute may have, if it is there.
+    pub fixed: Option<String>,
 }
 
 /// An element with the number of times it may occur.

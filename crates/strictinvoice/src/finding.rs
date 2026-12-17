@@ -122,6 +122,7 @@ pub(crate) fn xsd_rule_id(kind: &ViolationKind<'_>) -> &'static str {
         ViolationKind::UnexpectedAttribute => "SI-XSD-UNEXPECTED-ATTRIBUTE",
         ViolationKind::MissingAttribute(_) => "SI-XSD-MISSING-ATTRIBUTE",
         ViolationKind::InvalidValue(_) => "SI-XSD-INVALID-VALUE",
+        ViolationKind::NotFixedValue(_) => "SI-XSD-NOT-FIXED-VALUE",
     }
 }
 

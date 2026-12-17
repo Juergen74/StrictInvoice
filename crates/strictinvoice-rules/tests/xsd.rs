@@ -550,12 +550,24 @@ fn names_every_unsupported_construct() {
             "use=\"prohibited\" of an attribute",
         ),
         (
-            in_extension("<xs:attribute name='a' type='xs:date'/>"),
-            "type xs:date",
+            in_extension("<xs:attribute name='a' type='xs:time'/>"),
+            "type xs:time",
         ),
         (
-            in_extension("<xs:attribute name='a' type='xs:token' fixed='1'/>"),
-            "attribute fixed of xs:attribute",
+            in_extension("<xs:attribute name='a' type='xs:decimal' fixed='1'/>"),
+            "fixed value of an attribute of type xs:decimal",
+        ),
+        (
+            in_simple(
+                "<xs:restriction base='xs:decimal'><xs:minLength value='1'/></xs:restriction>",
+            ),
+            "minLength or maxLength on xs:decimal",
+        ),
+        (
+            in_simple(
+                "<xs:restriction base='xs:anyURI'><xs:maxLength value='1'/></xs:restriction>",
+            ),
+            "minLength or maxLength on xs:anyURI",
         ),
         (
             in_simple("<xs:list itemType='xs:token'/>"),
@@ -598,8 +610,6 @@ fn names_every_unsupported_construct() {
         "enumeration",
         "pattern",
         "length",
-        "minLength",
-        "maxLength",
         "whiteSpace",
         "totalDigits",
         "fractionDigits",
@@ -804,7 +814,7 @@ fn a_problem_leaves_only_its_own_elements_undecided() {
           <xs:element name='a' type='s:Code'/><xs:element name='b' type='xs:decimal'/>
         </xs:sequence></xs:complexType>
         <xs:simpleType name='Code'><xs:restriction base='xs:token'>
-          <xs:maxLength value='3'/></xs:restriction></xs:simpleType>",
+          <xs:pattern value='[A-Z]+'/></xs:restriction></xs:simpleType>",
     );
     assert_eq!(schema.problems().len(), 1);
     let text = "<R xmlns='urn:ship'><a x='1'/><b>no</b></R>";
@@ -967,4 +977,425 @@ fn findings_follow_the_document() {
         .map(|it| element(it.node))
         .collect();
     assert!(order.is_sorted(), "{order:?}");
+}
+
+#[test]
+fn accepts_the_version_of_a_schema() {
+    let main = HEAD.replace(
+        "elementFormDefault",
+        "version='100.D16B' elementFormDefault",
+    );
+    let main = format!("{main}<xs:element name='R' type='xs:token'/></xs:schema>");
+    let schema = Schema::compile(&files(&[("main.xsd", &main)])).expect("a main file");
+    assert_eq!(schema.problems(), []);
+    assert_eq!(
+        check(&schema, "<R xmlns='urn:ship'>x</R>"),
+        Vec::<String>::new()
+    );
+}
+
+/// The outcome for one value of an element of a built-in or named type.
+fn decide(definitions: &str, element_type: &str, value: &str) -> &'static str {
+    let schema = compile(&format!(
+        "{definitions}<xs:element name='R' type='{element_type}'/>"
+    ));
+    assert_eq!(schema.problems(), [], "{definitions}");
+    let text = format!("<R xmlns='urn:ship'>{value}</R>");
+    let document = parse(&text);
+    let outcome = schema.validate(&document);
+    assert_accounts(&outcome, &document, &text);
+    if outcome.is_valid() {
+        "valid"
+    } else if !outcome.violations.is_empty() {
+        "invalid"
+    } else {
+        let reasons: Vec<_> = outcome.undecided.iter().map(|(_, r)| *r).collect();
+        assert_eq!(reasons, [UndecidedReason::Value], "{value}");
+        "undecided"
+    }
+}
+
+#[test]
+fn checks_the_length_of_strings_in_characters() {
+    let short = "<xs:simpleType name='Short'><xs:restriction base='xs:token'>
+        <xs:minLength value='1'/><xs:maxLength value='3'/></xs:restriction></xs:simpleType>
+      <xs:simpleType name='Shorter'><xs:restriction base='s:Short'>
+        <xs:maxLength value='2'/></xs:restriction></xs:simpleType>
+      <xs:simpleType name='Text'><xs:restriction base='xs:string'>
+        <xs:maxLength value='3'/></xs:restriction></xs:simpleType>";
+    // Measured with Xerces and libxml2, which agree except where marked.
+    for (element_type, value, expected) in [
+        ("s:Short", "abc", "valid"),
+        ("s:Short", " ab ", "valid"),
+        ("s:Short", "a  b", "valid"),
+        ("s:Short", "", "invalid"),
+        ("s:Short", " ", "invalid"),
+        ("s:Short", "abcd", "invalid"),
+        // Characters, not UTF-16 units: libxml2 agrees, Xerces does not.
+        ("s:Short", "\u{e4}\u{20ac}\u{1d11e}", "valid"),
+        ("s:Short", "\u{1d11e}\u{1d11e}\u{1d11e}\u{1d11e}", "invalid"),
+        ("s:Shorter", "abc", "invalid"),
+        ("s:Shorter", "ab", "valid"),
+        ("s:Text", " ab ", "invalid"),
+        ("s:Text", "abc", "valid"),
+        ("s:Text", "", "valid"),
+    ] {
+        assert_eq!(
+            decide(short, element_type, value),
+            expected,
+            "{element_type} {value:?}"
+        );
+    }
+    let schema = compile(&format!("{short}<xs:element name='R' type='s:Short'/>"));
+    let violations = check(&schema, "<R xmlns='urn:ship'>abcd</R>");
+    assert_eq!(
+        violations,
+        ["the value of R is not an xs:token of 1 to 3 characters"]
+    );
+}
+
+#[test]
+fn refuses_wrong_length_facets() {
+    let in_simple = |facets: &str| {
+        with_type(&format!(
+            "<xs:simpleType name='T'><xs:restriction base='xs:token'>{facets}</xs:restriction></xs:simpleType>"
+        ))
+    };
+    for (facets, message) in [
+        (
+            "<xs:minLength value='3'/><xs:maxLength value='2'/>",
+            "the length bounds are not within those of the base type",
+        ),
+        (
+            "<xs:maxLength value='2'/><xs:maxLength value='3'/>",
+            "xs:maxLength occurs twice",
+        ),
+        ("<xs:minLength value='-1'/>", "value=\"-1\" is negative"),
+        (
+            "<xs:maxLength value='-0003'/>",
+            "value=\"-0003\" is negative",
+        ),
+        (
+            "<xs:minLength value='x'/>",
+            "value=\"x\" is not a non-negative integer",
+        ),
+        (
+            "<xs:minLength value=''/>",
+            "value=\"\" is not a non-negative integer",
+        ),
+        (
+            "<xs:minLength value='+'/>",
+            "value=\"+\" is not a non-negative integer",
+        ),
+        (
+            "<xs:minLength value='3.0'/>",
+            "value=\"3.0\" is not a non-negative integer",
+        ),
+        (
+            "<xs:minLength value='+-3'/>",
+            "value=\"+-3\" is not a non-negative integer",
+        ),
+    ] {
+        let schema = compile(&in_simple(facets));
+        let found = schema
+            .problems()
+            .iter()
+            .any(|problem| problem.kind == ProblemKind::Invalid(message.into()));
+        assert!(found, "{facets}: {:?}", schema.problems());
+    }
+    // A restriction may not widen the bounds of its base.
+    let schema = compile(
+        "<xs:simpleType name='A'><xs:restriction base='xs:token'><xs:maxLength value='2'/></xs:restriction></xs:simpleType>
+        <xs:simpleType name='B'><xs:restriction base='s:A'><xs:maxLength value='3'/></xs:restriction></xs:simpleType>
+        <xs:element name='R' type='s:B'/>",
+    );
+    assert_eq!(schema.problems().len(), 1);
+    let schema = compile(&in_simple(
+        "<xs:minLength value='1'><xs:annotation/></xs:minLength>",
+    ));
+    assert!(!schema.problems().is_empty());
+}
+
+#[test]
+fn checks_fixed_attribute_values() {
+    let schema = compile(
+        "<xs:element name='R'><xs:complexType><xs:simpleContent><xs:extension base='xs:token'>
+          <xs:attribute name='agency' type='xs:token' fixed='6'/>
+          <xs:attribute name='note' type='xs:string' fixed='a b'/>
+        </xs:extension></xs:simpleContent></xs:complexType></xs:element>",
+    );
+    assert_eq!(schema.problems(), []);
+    // Measured with Xerces and libxml2, which agree on every row.
+    for (attributes, expected) in [
+        ("", None),
+        ("agency='6'", None),
+        ("agency=' 6 '", None),
+        (
+            "agency='06'",
+            Some("the attribute agency must have the value \"6\""),
+        ),
+        (
+            "agency='7'",
+            Some("the attribute agency must have the value \"6\""),
+        ),
+        (
+            "agency=''",
+            Some("the attribute agency must have the value \"6\""),
+        ),
+        ("note='a b'", None),
+        (
+            "note='a  b'",
+            Some("the attribute note must have the value \"a b\""),
+        ),
+        (
+            "note=' a b'",
+            Some("the attribute note must have the value \"a b\""),
+        ),
+        (
+            "note='a&#9;b'",
+            Some("the attribute note must have the value \"a b\""),
+        ),
+        // The parser turns a literal tab in an attribute into a space.
+        ("note='a\tb'", None),
+    ] {
+        let violations = check(&schema, &format!("<R xmlns='urn:ship' {attributes}>x</R>"));
+        let expected: Vec<String> = expected.into_iter().map(Into::into).collect();
+        assert_eq!(violations, expected, "{attributes}");
+    }
+    for (attribute, message) in [
+        (
+            "<xs:attribute name='a' type='xs:token' fixed='1' default='1'/>",
+            "an attribute has a default and is fixed",
+        ),
+        (
+            "<xs:attribute name='a' type='s:Short' fixed='1234'/>",
+            "the fixed value does not fit the type",
+        ),
+    ] {
+        let schema = compile(&format!(
+            "<xs:simpleType name='Short'><xs:restriction base='xs:token'><xs:maxLength value='3'/></xs:restriction></xs:simpleType>
+            <xs:element name='R'><xs:complexType><xs:simpleContent><xs:extension base='xs:token'>
+            {attribute}</xs:extension></xs:simpleContent></xs:complexType></xs:element>"
+        ));
+        let found = schema
+            .problems()
+            .iter()
+            .any(|problem| problem.kind == ProblemKind::Invalid(message.into()));
+        assert!(found, "{attribute}: {:?}", schema.problems());
+    }
+}
+
+#[test]
+fn checks_dates_and_times() {
+    // Measured with Xerces and libxml2, which agree except where marked.
+    for (value, expected) in [
+        ("2024-01-01", "valid"),
+        ("2024-01-01Z", "valid"),
+        ("2024-01-01+14:00", "valid"),
+        ("2024-01-01-12:30", "valid"),
+        ("2024-02-29", "valid"),
+        ("2000-02-29", "valid"),
+        ("-0001-01-01", "valid"),
+        ("10000-01-01", "valid"),
+        ("-2024-02-29", "valid"),
+        ("-0004-02-29", "valid"),
+        // White space is collapsed: Xerces agrees, libxml2 does not.
+        (" 2024-01-01 ", "valid"),
+        ("2024-01-01+14:01", "invalid"),
+        ("2024-01-01+00:60", "invalid"),
+        ("2023-02-29", "invalid"),
+        ("1900-02-29", "invalid"),
+        ("0000-01-01", "invalid"),
+        ("-0000-01-01", "invalid"),
+        ("01000-01-01", "invalid"),
+        ("2024-1-01", "invalid"),
+        ("2024-13-01", "invalid"),
+        ("2024-00-10", "invalid"),
+        ("2024-04-31", "invalid"),
+        ("2024-01-01T00:00", "invalid"),
+        ("+2024-01-01", "invalid"),
+        ("2024-01-01+1:00", "invalid"),
+        ("2024-01-01+15:00", "invalid"),
+        ("2024-01-01 Z", "invalid"),
+        ("\u{ff12}\u{ff10}\u{ff12}\u{ff14}-01-01", "invalid"),
+        ("20240101", "invalid"),
+        ("-2025-02-29", "invalid"),
+        ("-0005-02-29", "invalid"),
+        ("", "invalid"),
+    ] {
+        assert_eq!(decide("", "xs:date", value), expected, "{value:?}");
+    }
+    for (value, expected) in [
+        ("2024-01-01T00:00:00", "valid"),
+        ("2024-01-01T24:00:00", "valid"),
+        ("2024-12-31T24:00:00", "valid"),
+        ("2024-01-01T24:00:00.0", "valid"),
+        ("2024-01-01T23:59:59.5", "valid"),
+        ("2024-01-01T23:59:59.123456789012345", "valid"),
+        ("2024-01-01T12:00:00Z", "valid"),
+        ("2024-01-01T12:00:00+01:00", "valid"),
+        ("2024-01-01T12:00:00-14:00", "valid"),
+        (" 2024-01-01T12:00:00 ", "valid"),
+        ("2024-01-01T24:00:01", "invalid"),
+        ("2024-01-01T24:00:00.1", "invalid"),
+        ("2024-01-01T23:59:60", "invalid"),
+        ("2024-01-01T23:60:00", "invalid"),
+        ("2024-01-01T23:59:59.", "invalid"),
+        ("2024-01-01T12:00", "invalid"),
+        ("2024-01-01T1:00:00", "invalid"),
+        ("2024-01-01 12:00:00", "invalid"),
+        ("2024-01-01t12:00:00", "invalid"),
+        ("2024-01-01T12:00:00z", "invalid"),
+        ("2023-02-29T00:00:00", "invalid"),
+        ("0000-01-01T00:00:00", "invalid"),
+        ("2024-01-01", "invalid"),
+    ] {
+        assert_eq!(decide("", "xs:dateTime", value), expected, "{value:?}");
+    }
+}
+
+#[test]
+fn decides_uris_only_where_xerces_and_libxml2_agree() {
+    // Each row was measured with both. The undecided rows are those where they
+    // disagree, or forms that are left out for that reason.
+    for (value, expected) in [
+        ("", "valid"),
+        ("http://example.com", "valid"),
+        ("https://www.example.com:8080/a/b?c=d#e", "valid"),
+        ("urn:x", "valid"),
+        ("mailto:a@b", "valid"),
+        ("a b", "valid"),
+        (" http://x ", "valid"),
+        ("%41", "valid"),
+        ("#frag", "valid"),
+        ("\u{e4}", "valid"),
+        ("http://e.com/\u{e4}", "valid"),
+        ("\\", "valid"),
+        ("^", "valid"),
+        ("{}", "valid"),
+        ("&lt;", "valid"),
+        ("?", "valid"),
+        ("-", "valid"),
+        ("a|b", "valid"),
+        ("http://x/a b", "valid"),
+        ("//x/a", "valid"),
+        ("http:///", "valid"),
+        ("http://x/%zz", "invalid"),
+        ("%", "invalid"),
+        ("a%2", "invalid"),
+        ("a#b#c", "invalid"),
+        ("1:a", "invalid"),
+        (":", "invalid"),
+        ("http://x/[x]", "invalid"),
+        ("a/[x]", "invalid"),
+        ("http://[bad", "undecided"),
+        ("http://[::1]/", "undecided"),
+        ("//", "undecided"),
+        ("http://x:abc/", "undecided"),
+        ("http://x:80/", "valid"),
+        ("//x.y:99999?q", "valid"),
+        ("http://x:/", "undecided"),
+        ("http://x:123456/", "undecided"),
+        ("http://u@x/", "undecided"),
+        ("http:", "undecided"),
+        ("urn:[x]", "undecided"),
+        ("a?[x]", "undecided"),
+        ("a#[x]", "undecided"),
+    ] {
+        assert_eq!(decide("", "xs:anyURI", value), expected, "{value:?}");
+    }
+}
+
+#[test]
+fn an_undecided_attribute_value_prevents_success_without_a_violation() {
+    let schema = compile(
+        "<xs:element name='R'><xs:complexType><xs:simpleContent><xs:extension base='xs:token'>
+          <xs:attribute name='uri' type='xs:anyURI'/>
+        </xs:extension></xs:simpleContent></xs:complexType></xs:element>",
+    );
+    let text = "<R xmlns='urn:ship' uri='http://x:abc/'>x</R>";
+    let document = parse(text);
+    let outcome = schema.validate(&document);
+    assert_accounts(&outcome, &document, text);
+    assert!(!outcome.is_valid());
+    assert_eq!(
+        (
+            outcome.violations.len(),
+            outcome.undecided_count,
+            outcome.valid_count
+        ),
+        (0, 1, 1)
+    );
+    assert_eq!(outcome.undecided[0].1, UndecidedReason::Value);
+    // A violation elsewhere still makes the document invalid.
+    let text = "<R xmlns='urn:ship' uri='http://x:abc/' other='1'>x</R>";
+    assert_eq!(
+        check(&schema, text),
+        ["the attribute other is not allowed here"]
+    );
+}
+
+/// A schema with one element of a token type restricted by these facets.
+fn with_length(facets: &str) -> Schema {
+    compile(&format!(
+        "<xs:simpleType name='T'><xs:restriction base='xs:token'>{facets}</xs:restriction></xs:simpleType>
+        <xs:element name='R' type='s:T'/>"
+    ))
+}
+
+#[test]
+fn reads_length_values_as_non_negative_integers() {
+    // Xerces and libxml2 both accept these forms. Each behaves as its value.
+    for (facets, accepted, refused) in [
+        ("<xs:maxLength value='+3'/>", "abc", "abcd"),
+        ("<xs:maxLength value='003'/>", "abc", "abcd"),
+        ("<xs:maxLength value='+003'/>", "abc", "abcd"),
+        ("<xs:maxLength value=' 3 '/>", "abc", "abcd"),
+        (
+            "<xs:minLength value='+0'/><xs:maxLength value='0'/>",
+            "",
+            "a",
+        ),
+        ("<xs:maxLength value='-0'/>", "", "a"),
+        ("<xs:maxLength value='-000'/>", "", "a"),
+        ("<xs:minLength value='0002'/>", "ab", "a"),
+    ] {
+        let schema = with_length(facets);
+        assert_eq!(schema.problems(), [], "{facets}");
+        let valid = check(&schema, &format!("<R xmlns='urn:ship'>{accepted}</R>"));
+        assert_eq!(valid, Vec::<String>::new(), "{facets} {accepted:?}");
+        let invalid = check(&schema, &format!("<R xmlns='urn:ship'>{refused}</R>"));
+        assert_eq!(invalid.len(), 1, "{facets} {refused:?}");
+    }
+}
+
+#[test]
+fn a_length_beyond_the_platform_is_unsupported_not_invalid() {
+    // Valid XSD: nonNegativeInteger has no upper bound. It is not clamped or
+    // wrapped; the type is unsupported, so nothing it governs can be valid.
+    let beyond = format!("{}0", usize::MAX);
+    for value in [beyond.as_str(), "99999999999999999999999999999999999999"] {
+        for facet in ["minLength", "maxLength"] {
+            let schema = with_length(&format!("<xs:{facet} value='{value}'/>"));
+            let kinds: Vec<_> = schema.problems().iter().map(|p| p.kind.clone()).collect();
+            let construct = format!("xs:{facet} value={value:?} beyond {}", usize::MAX);
+            assert_eq!(kinds, [ProblemKind::Unsupported(construct)], "{facet}");
+            for text in ["", "a", "abcd"] {
+                let text = format!("<R xmlns='urn:ship'>{text}</R>");
+                let document = parse(&text);
+                let outcome = schema.validate(&document);
+                assert_accounts(&outcome, &document, &text);
+                assert!(!outcome.is_valid(), "{facet} {text}");
+                assert!(outcome.violations.is_empty(), "{facet} {text}");
+                assert_eq!(outcome.undecided_count, 1, "{facet} {text}");
+            }
+        }
+    }
+    // usize::MAX itself is representable and supported.
+    let schema = with_length(&format!("<xs:maxLength value='+{}'/>", usize::MAX));
+    assert_eq!(schema.problems(), []);
+    assert_eq!(
+        check(&schema, "<R xmlns='urn:ship'>abcd</R>"),
+        Vec::<String>::new()
+    );
 }
