@@ -42,36 +42,79 @@ fn rules(title: &str, checks: &str) -> String {
 const CEN_CHECKS: &str = "<pattern><rule context='//rsm:Amount'>
   <assert id='A-1' flag='fatal' test='. &gt; 0'>The amount must be positive.</assert>
   <report id='A-2' flag='warning' test='. &gt; 100'>The amount is large.</report>
+</rule></pattern>
+<pattern><rule context='//rsm:Context'>
+  <assert id='A-3' test='rsm:ID'>The context has an ID.</assert>
 </rule></pattern>";
 const XRECHNUNG_CHECKS: &str = "<pattern><rule context='//rsm:Note'>
   <assert id='B-1' flag='fatal' test='string-length(.) &lt; 5'>The note is long.</assert>
 </rule></pattern>";
 
-/// What SchXslt makes of the rule file, as far as the comparison reads it.
-fn compiled(checks: &[(&str, &str, &str, &str)]) -> String {
-    let checks: String = checks
+/// A change of the text of one file.
+type Change = dyn Fn(&str) -> String;
+
+/// A check: element, ID, flag and test.
+type Check<'a> = (&'a str, &'a str, &'a str, &'a str);
+
+/// What SchXslt makes of the rule file, as far as the comparison reads it:
+/// for each rule, given with its pattern and context, a template with a
+/// branch for a rule that an earlier one shadowed and one where it fires.
+fn compiled(rules: &[(&str, &str, &[Check<'_>])]) -> String {
+    let rules: String = rules
         .iter()
-        .map(|(element, id, flag, test)| {
+        .map(|(pattern, context, checks)| {
+            let checks: String = checks
+                .iter()
+                .map(|(element, id, flag, test)| {
+                    format!(
+                        "<xsl:if test='x'><svrl:{element} location='{{.}}' flag='{flag}' id='{id}'>\
+                         <xsl:attribute name='test'>{test}</xsl:attribute>\
+                         <svrl:text>t</svrl:text></svrl:{element}></xsl:if>"
+                    )
+                })
+                .collect();
             format!(
-                "<xsl:if test='x'><svrl:{element} location='{{.}}' flag='{flag}' id='{id}'>\
-                 <xsl:attribute name='test'>{test}</xsl:attribute>\
-                 <svrl:text>t</svrl:text></svrl:{element}></xsl:if>"
+                "<xsl:template match='{context}' mode='m'><xsl:choose><xsl:when test='x'>\
+                 <schxslt:rule pattern='{pattern}'><svrl:suppressed-rule>\
+                 <xsl:attribute name='context'>{context}</xsl:attribute></svrl:suppressed-rule>\
+                 </schxslt:rule></xsl:when><xsl:otherwise><schxslt:rule pattern='{pattern}'>\
+                 <svrl:fired-rule><xsl:attribute name='context'>{context}</xsl:attribute>\
+                 </svrl:fired-rule>{checks}</schxslt:rule></xsl:otherwise></xsl:choose></xsl:template>"
             )
         })
         .collect();
     format!(
         "<xsl:stylesheet xmlns:xsl='http://www.w3.org/1999/XSL/Transform'
-    xmlns:svrl='http://purl.oclc.org/dsdl/svrl' version='2.0'>
-<xsl:template match='/'>{checks}</xsl:template></xsl:stylesheet>"
+    xmlns:svrl='http://purl.oclc.org/dsdl/svrl'
+    xmlns:schxslt='https://doi.org/10.5281/zenodo.1495494' version='2.0'>{rules}</xsl:stylesheet>"
     )
 }
 
-const CEN_COMPILED: [(&str, &str, &str, &str); 2] = [
-    ("failed-assert", "A-1", "fatal", ". &gt; 0"),
-    ("successful-report", "A-2", "warning", ". &gt; 100"),
-];
-const XRECHNUNG_COMPILED: [(&str, &str, &str, &str); 1] =
-    [("failed-assert", "B-1", "fatal", "string-length(.) &lt; 5")];
+fn cen_compiled() -> String {
+    compiled(&[
+        (
+            "d1",
+            "//rsm:Amount",
+            &[
+                ("failed-assert", "A-1", "fatal", ". &gt; 0"),
+                ("successful-report", "A-2", "warning", ". &gt; 100"),
+            ],
+        ),
+        (
+            "d2",
+            "//rsm:Context",
+            &[("failed-assert", "A-3", "fatal", "rsm:ID")],
+        ),
+    ])
+}
+
+fn xrechnung_compiled() -> String {
+    compiled(&[(
+        "d1",
+        "//rsm:Note",
+        &[("failed-assert", "B-1", "fatal", "string-length(.) &lt; 5")],
+    )])
+}
 
 fn scenario(name: &str, matches: &str, schema: &str, steps: &[&str], levels: &str) -> String {
     let steps: String = steps
@@ -163,11 +206,11 @@ fn sources(test: &str, change: impl Fn(&str, String) -> String) -> [PathBuf; 3] 
         ),
         (
             format!("{CONFIGURATION}/resources/xsl/EN16931-CII-validation.xsl"),
-            compiled(&CEN_COMPILED),
+            cen_compiled(),
         ),
         (
             format!("{CONFIGURATION}/resources/xsl/XRechnung-CII-validation.xsl"),
-            compiled(&XRECHNUNG_COMPILED),
+            xrechnung_compiled(),
         ),
         (
             format!("{CEN}/schematron/EN16931-CII-validation.sch"),
@@ -272,7 +315,7 @@ fn selects_the_only_matching_scenario_and_applies_its_levels() {
 
     // Each rule file has its own accounting and names its file.
     let accounting = report.accounting();
-    assert_eq!(accounting.source_assertions(), 3);
+    assert_eq!(accounting.source_assertions(), 4);
     assert_eq!(accounting.assertions_not_executed(), 0);
     let files: Vec<_> = accounting
         .rules()
@@ -282,6 +325,7 @@ fn selects_the_only_matching_scenario_and_applies_its_levels() {
     assert_eq!(
         files,
         [
+            "cen/schematron/EN16931-CII-validation.sch",
             "cen/schematron/EN16931-CII-validation.sch",
             "xrechnung/schematron/cii/XRechnung-CII-validation.sch"
         ]
@@ -297,7 +341,7 @@ fn selects_the_only_matching_scenario_and_applies_its_levels() {
         [("A-1".into(), Severity::Error, Severity::Error)]
     );
     assert_eq!(report.status(), ValidationStatus::Invalid);
-    assert_eq!(report.accounting().source_assertions(), 2);
+    assert_eq!(report.accounting().source_assertions(), 3);
 }
 
 #[test]
@@ -420,6 +464,80 @@ fn refuses_releases_that_the_configuration_does_not_name_or_that_differ() {
         }
     });
     assert!(message.contains("differs"), "{message}");
+}
+
+/// The release changes a rule, but every check stays as it was. Loading must
+/// be refused all the same.
+#[test]
+fn refuses_a_release_whose_rules_differ_while_the_checks_are_the_same() {
+    let cases: [(&str, &str, &Change); 4] = [
+        // Another context.
+        ("context", "has the context", &|text| {
+            text.replace("context='//rsm:Amount'", "context='//rsm:Note'")
+        }),
+        // The same context, written differently in effect.
+        ("narrower", "has the context", &|text| {
+            text.replace("context='//rsm:Amount'", "context='//rsm:Amount[1]'")
+        }),
+        // Both rules in one pattern: the first now pre-empts the second.
+        ("pattern", "another pattern", &|text| {
+            text.replace("</rule></pattern>\n<pattern><rule", "</rule><rule")
+        }),
+        // The two patterns in the other order.
+        ("order", "has the context", &|text| {
+            let (first, second) = text.split_once("\n<pattern>").expect("two patterns");
+            let (head, first) = first.split_once("<pattern>").expect("a pattern");
+            let (second, tail) = second.split_once("</pattern>").expect("an end");
+            format!("{head}<pattern>{second}</pattern>\n<pattern>{first}{tail}")
+        }),
+    ];
+    for (test, reason, change) in cases {
+        let [configuration, cen, xrechnung] = sources(&format!("rules-{test}"), |path, text| {
+            if path.ends_with("EN16931-CII-validation.sch") {
+                let changed = change(&text);
+                assert_ne!(changed, text, "{test} changed nothing");
+                changed
+            } else {
+                text
+            }
+        });
+        let error = StrictInvoice::load_kosit(configuration, cen, xrechnung).expect_err("refused");
+        assert_eq!(
+            error.kind(),
+            LoadErrorKind::KositMismatch,
+            "{test}: {error}"
+        );
+        assert!(error.to_string().contains(reason), "{test}: {error}");
+    }
+}
+
+/// The configuration's XSLT is checked as well: a rule that is not in
+/// SchXslt's form, or that lacks its context, refuses the load.
+#[test]
+fn refuses_compiled_xslt_without_the_rule_form() {
+    let cases: [(&str, &Change); 2] = [
+        ("no-context", &|text| {
+            text.replace("name='context'", "name='other'")
+        }),
+        ("check-outside", &|text| {
+            text.replace("</xsl:stylesheet>", "<xsl:template match='/'><svrl:failed-assert id='X'><xsl:attribute name='test'>t</xsl:attribute></svrl:failed-assert></xsl:template></xsl:stylesheet>")
+        }),
+    ];
+    for (test, change) in cases {
+        let [configuration, cen, xrechnung] = sources(&format!("xslt-{test}"), |path, text| {
+            if path.ends_with("EN16931-CII-validation.xsl") {
+                change(&text)
+            } else {
+                text
+            }
+        });
+        let error = StrictInvoice::load_kosit(configuration, cen, xrechnung).expect_err("refused");
+        assert_eq!(
+            error.kind(),
+            LoadErrorKind::KositMismatch,
+            "{test}: {error}"
+        );
+    }
 }
 
 #[test]

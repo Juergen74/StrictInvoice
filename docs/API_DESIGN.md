@@ -326,10 +326,16 @@ own; it is never mixed with a package. Loading is refused with
   comment before the root element or in the rule file's title;
 - if a Schematron step has no rule file of the same name in the releases, or
   more than one;
-- if the step's compiled XSLT differs from that rule file in any check: order,
-  `assert` or `report`, ID, flag and test. The XSLT is read as XML data and
-  never run. Rule contexts are not compared here; the M13 placement
-  comparison is the evidence for them.
+- if the step's compiled XSLT differs from that rule file in any rule: their
+  number and order, each rule's pattern (patterns are numbered by their first
+  rule, since the two forms name them differently), its effective context
+  after the parameters of an abstract pattern, and its checks in order, each
+  with `assert` or `report`, ID, flag and test. White space is collapsed and
+  nothing else is normalised. The XSLT is read as XML data and never run; it
+  must have SchXslt's form, in which each rule is a template with a fired and
+  a suppressed branch and every check stands in a rule, or the load is
+  refused. Rule and global `let` values and the XSLT functions are not
+  compared.
 
 **Profiles.** Each scenario whose schema is for CII invoices becomes a
 profile: its ID is the only string in its match (the guideline ID), its title

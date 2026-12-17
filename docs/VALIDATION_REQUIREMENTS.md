@@ -723,8 +723,8 @@ accept. 80 are equal. The known differences:
 
 | Difference | Invoices | Why |
 |---|---|---|
-| Schema finding IDs | 3 (`xsd-*` copies) | StrictInvoice gives its own IDs such as `SI-XSD-UNEXPECTED-ELEMENT`, KoSIT the parser's codes. Both find an error in the schema step and reject; the test compares that |
-| Dynamic error (K5) | 1 (`guideline-two-unknown-then-cius`) | KoSIT drops all messages of the CEN step and rejects with `UNDEFINED`. StrictInvoice makes the one failing check (BR-01, `XPTY0004`) a gap, keeps the step's other results (CII-SR-009 and CII-SR-010 fail), and is `Invalid`. The XRechnung step equals KoSIT |
+| Schema finding IDs | 3 (`xsd-*` copies) | StrictInvoice gives its own IDs such as `SI-XSD-UNEXPECTED-ELEMENT`, KoSIT the parser's codes. The number of findings must be equal: 5, 5 and 1. Xerces reports an invalid value twice, as `cvc-datatype-valid.1.2.1` and again as `cvc-complex-type.2.2` (or `cvc-type.3.1.3`) for the element's content; StrictInvoice once. Such a repetition is counted once only when there is exactly one for each `cvc-datatype-valid` message, which is the case for `xsd-amount-with-comma` (2 messages, 1 value) |
+| Dynamic error (K5) | 1 (`guideline-two-unknown-then-cius`) | KoSIT drops all messages of the CEN step and rejects with `UNDEFINED`. StrictInvoice makes the one failing check a gap, keeps the step's other results (CII-SR-009 and CII-SR-010 fail), and is `Invalid`. Accepted only in exactly this form: one dynamic error, in step `val-sch.1`, rule file `cen/schematron/EN16931-CII-validation.sch`, check BR-01, code `XPTY0004`, no other gap, KoSIT without a message of that step, and every other step equal. Any other or further dynamic error fails the test |
 
 The not-well-formed invoice compares by its XML step only, since KoSIT names
 the parser's error code.

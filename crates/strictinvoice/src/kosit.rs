@@ -19,6 +19,8 @@ use crate::{Limits, LoadError, ProfileInfo, Severity, VersionInfo};
 
 const SCENARIOS: &str = "http://www.xoev.de/de/validator/framework/1/scenarios";
 const SVRL: &str = "http://purl.oclc.org/dsdl/svrl";
+/// The namespace of SchXslt's own elements in the XSLT it writes.
+const SCHXSLT: &str = "https://doi.org/10.5281/zenodo.1495494";
 const XSL: &str = "http://www.w3.org/1999/XSL/Transform";
 const XSD: &str = "http://www.w3.org/2001/XMLSchema";
 /// The namespace of the root element of a CII invoice.
@@ -757,37 +759,10 @@ fn release_file(
     })?;
 
     let expected =
-        compiled_checks(bytes, limits).map_err(|reason| refused(format!("{xsl}: {reason}")))?;
-    let actual: Vec<Written> = schematron
-        .rules()
-        .iter()
-        .flat_map(|rule| &rule.checks)
-        .map(|check| Written {
-            is_report: check.is_report(),
-            id: (!check.id_is_generated).then(|| check.id.clone()),
-            severity: match check.severity {
-                strictinvoice_rules::schematron::Severity::Error => "fatal",
-                strictinvoice_rules::schematron::Severity::Warning => "warning",
-                strictinvoice_rules::schematron::Severity::Information => "information",
-            },
-            test: collapse(&check.test),
-        })
-        .collect();
-    if actual.len() != expected.len() {
-        return Err(refused(format!(
-            "{xsl} has {} checks, but {main} has {}",
-            expected.len(),
-            actual.len()
-        )));
-    }
-    for (number, (expected, actual)) in expected.iter().zip(&actual).enumerate() {
-        if expected != actual {
-            return Err(refused(format!(
-                "check {} of {xsl} differs from {main}: {expected:?} and {actual:?}",
-                number + 1
-            )));
-        }
-    }
+        compiled_rules(bytes, limits).map_err(|reason| refused(format!("{xsl}: {reason}")))?;
+    let actual = source_rules(&schematron);
+    compare_rules(&expected, &actual)
+        .map_err(|reason| refused(format!("{xsl} differs from {main}: {reason}")))?;
     Ok(RuleFile {
         path: main,
         schematron: Arc::new(schematron),
@@ -804,44 +779,186 @@ struct Written {
     test: String,
 }
 
-/// The checks of an XSLT that SchXslt compiled from Schematron, in document
-/// order: each `svrl:failed-assert` or `svrl:successful-report` with its
-/// `test` attribute.
-fn compiled_checks(bytes: &[u8], limits: &Limits) -> Result<Vec<Written>, String> {
+/// A rule as the XSLT and the Schematron file both state it.
+#[derive(Debug, PartialEq, Eq)]
+struct WrittenRule {
+    /// The pattern, numbered by its first rule: the patterns are named
+    /// differently in the two forms.
+    pattern: usize,
+    /// The effective context, after the parameters of an abstract pattern,
+    /// with white space collapsed.
+    context: String,
+    checks: Vec<Written>,
+}
+
+/// The rules of the compiled Schematron file, in its order.
+fn source_rules(schematron: &Schematron) -> Vec<WrittenRule> {
+    let mut patterns = Numbers::default();
+    let rules = schematron.rules().iter().map(|rule| WrittenRule {
+        pattern: patterns.number(rule.pattern.to_string()),
+        context: collapse(&rule.context),
+        checks: rule
+            .checks
+            .iter()
+            .map(|check| Written {
+                is_report: check.is_report(),
+                id: (!check.id_is_generated).then(|| check.id.clone()),
+                severity: match check.severity {
+                    strictinvoice_rules::schematron::Severity::Error => "fatal",
+                    strictinvoice_rules::schematron::Severity::Warning => "warning",
+                    strictinvoice_rules::schematron::Severity::Information => "information",
+                },
+                test: collapse(&check.test),
+            })
+            .collect(),
+    });
+    rules.collect()
+}
+
+/// Numbers names in the order in which they first appear.
+#[derive(Default)]
+struct Numbers(BTreeMap<String, usize>);
+
+impl Numbers {
+    fn number(&mut self, name: String) -> usize {
+        let next = self.0.len();
+        *self.0.entry(name).or_insert(next)
+    }
+}
+
+/// Every rule in the same order, in the same pattern, with the same context
+/// and the same checks in the same order.
+fn compare_rules(expected: &[WrittenRule], actual: &[WrittenRule]) -> Result<(), String> {
+    if expected.len() != actual.len() {
+        return Err(format!(
+            "{} rules in the XSLT, {} in the rule file",
+            expected.len(),
+            actual.len()
+        ));
+    }
+    for (number, (expected, actual)) in expected.iter().zip(actual).enumerate() {
+        let rule = number + 1;
+        if expected.pattern != actual.pattern {
+            return Err(format!("rule {rule} is in another pattern"));
+        }
+        if expected.context != actual.context {
+            return Err(format!(
+                "rule {rule} has the context {:?} in the XSLT and {:?} in the rule file",
+                expected.context, actual.context
+            ));
+        }
+        if expected.checks.len() != actual.checks.len() {
+            return Err(format!(
+                "rule {rule} has {} checks in the XSLT and {} in the rule file",
+                expected.checks.len(),
+                actual.checks.len()
+            ));
+        }
+        for (check, (expected, actual)) in expected.checks.iter().zip(&actual.checks).enumerate() {
+            if expected != actual {
+                return Err(format!(
+                    "check {} of rule {rule}: {expected:?} and {actual:?}",
+                    check + 1
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The rules of an XSLT that SchXslt compiled from Schematron, in document
+/// order. Each rule is a template whose branch for an element that no earlier
+/// rule of its pattern took is a `schxslt:rule` with the pattern, an
+/// `svrl:fired-rule` with the context, and the checks: each
+/// `svrl:failed-assert` or `svrl:successful-report` with its `test`. Anything
+/// that does not fit this form refuses the comparison.
+fn compiled_rules(bytes: &[u8], limits: &Limits) -> Result<Vec<WrittenRule>, String> {
     let document = Document::parse(bytes, &limits.xml).map_err(|error| error.to_string())?;
     let root = document.root_element();
     if !is(&root, XSL, "stylesheet") && !is(&root, XSL, "transform") {
         return Err("not an XSLT stylesheet".into());
     }
-    let mut checks = Vec::new();
+    let mut patterns = Numbers::default();
+    let mut rules = Vec::new();
+    let (mut fired, mut suppressed, mut all_checks) = (0, 0, 0);
     for node in root.descendants_or_self() {
-        let is_report = is(&node, SVRL, "successful-report");
-        if !is_report && !is(&node, SVRL, "failed-assert") {
+        if is(&node, SVRL, "fired-rule") {
+            fired += 1;
+        } else if is(&node, SVRL, "suppressed-rule") {
+            suppressed += 1;
+        } else if is(&node, SVRL, "failed-assert") || is(&node, SVRL, "successful-report") {
+            all_checks += 1;
+        }
+        if !is(&node, SCHXSLT, "rule") {
             continue;
         }
-        let flag = attribute(&node, "flag");
-        let severity = match flag.as_deref() {
-            None | Some("fatal") => "fatal",
-            Some("warning") => "warning",
-            Some("information") => "information",
-            Some(other) => return Err(format!("the flag {other:?} is not known")),
-        };
-        let tests: Vec<String> = elements(&node)
+        let place = node.position();
+        let pattern = attribute(&node, "pattern")
+            .ok_or_else(|| format!("the rule at {place} names no pattern"))?;
+        let kinds: Vec<_> = elements(&node)
+            .filter(|it| is(it, SVRL, "fired-rule") || is(it, SVRL, "suppressed-rule"))
+            .collect();
+        let [kind] = <[_; 1]>::try_from(kinds)
+            .map_err(|_| format!("the rule at {place} is neither fired nor suppressed"))?;
+        if is(&kind, SVRL, "suppressed-rule") {
+            continue;
+        }
+        let contexts: Vec<String> = elements(&kind)
             .filter(|it| {
-                is(it, XSL, "attribute") && attribute(it, "name").as_deref() == Some("test")
+                is(it, XSL, "attribute") && attribute(it, "name").as_deref() == Some("context")
             })
             .map(|it| collapse(&it.string_value()))
             .collect();
-        let [test] = <[String; 1]>::try_from(tests)
-            .map_err(|_| format!("a check at {} has no single test", node.position()))?;
-        checks.push(Written {
-            is_report,
-            id: attribute(&node, "id"),
-            severity,
-            test,
+        let [context] = <[String; 1]>::try_from(contexts)
+            .map_err(|_| format!("the rule at {place} has no single context"))?;
+        let mut checks = Vec::new();
+        for item in node.descendants_or_self() {
+            if let Some(check) = compiled_check(&item)? {
+                checks.push(check);
+            }
+        }
+        rules.push(WrittenRule {
+            pattern: patterns.number(pattern),
+            context,
+            checks,
         });
     }
-    Ok(checks)
+    let counted: usize = rules.iter().map(|rule| rule.checks.len()).sum();
+    if fired != rules.len() || suppressed != rules.len() || counted != all_checks {
+        return Err(format!(
+            "not in the form of SchXslt: {} rules, {fired} fired and {suppressed} suppressed \
+             forms, {counted} of {all_checks} checks inside rules",
+            rules.len()
+        ));
+    }
+    Ok(rules)
+}
+
+/// The check, if the node is one.
+fn compiled_check(node: &Node<'_, '_>) -> Result<Option<Written>, String> {
+    let is_report = is(node, SVRL, "successful-report");
+    if !is_report && !is(node, SVRL, "failed-assert") {
+        return Ok(None);
+    }
+    let flag = attribute(node, "flag");
+    let severity = match flag.as_deref() {
+        None | Some("fatal") => "fatal",
+        Some("warning") => "warning",
+        Some("information") => "information",
+        Some(other) => return Err(format!("the flag {other:?} is not known")),
+    };
+    let tests: Vec<String> = elements(node)
+        .filter(|it| is(it, XSL, "attribute") && attribute(it, "name").as_deref() == Some("test"))
+        .map(|it| collapse(&it.string_value()))
+        .collect();
+    let [test] = <[String; 1]>::try_from(tests)
+        .map_err(|_| format!("a check at {} has no single test", node.position()))?;
+    Ok(Some(Written {
+        is_report,
+        id: attribute(node, "id"),
+        severity,
+        test,
+    }))
 }
 
 fn collapse(text: &str) -> String {
