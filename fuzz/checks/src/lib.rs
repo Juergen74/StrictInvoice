@@ -150,8 +150,14 @@ pub fn xpath(data: &[u8]) {
         .collect();
     // Shared by all elements, like the rules of one invoice.
     let cache = Cache::new();
+    // The steps of all evaluations of this input. Each costs about 25 ns, so
+    // that one input stays well within the time limit of a campaign.
+    let spent = std::cell::Cell::new(0_u64);
     let elements = document.root().descendants_or_self();
     for node in elements.filter(|node| node.name().is_some()).take(50) {
+        if spent.get() > 20_000_000 {
+            break;
+        }
         let unlimited = Budget::new(u64::MAX);
         let plain = DynamicContext {
             node: Some(node),
@@ -176,7 +182,9 @@ pub fn xpath(data: &[u8]) {
                     cache,
                     ..plain
                 };
-                text(expression.evaluate(&context))
+                let result = text(expression.evaluate(&context));
+                spent.set(spent.get() + 2_000_000 - budget.remaining());
+                result
             };
             let without = run(None);
             let first = run(Some(&cache));
@@ -200,7 +208,9 @@ pub fn xpath(data: &[u8]) {
                     cache,
                     ..plain
                 };
-                format!("{:?}", selector.matches(&context))
+                let result = format!("{:?}", selector.matches(&context));
+                spent.set(spent.get() + 2_000_000 - budget.remaining());
+                result
             };
             let without = run(None);
             let with = run(Some(&cache));

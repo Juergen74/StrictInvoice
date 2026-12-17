@@ -729,7 +729,9 @@ impl<'a> Evaluator<'_, 'a> {
             (Function::MatchesComputed, [text, pattern]) => {
                 let text = self.text(text, focus)?;
                 let pattern = self.text(pattern, focus)?;
-                Item::Boolean(self.pattern(&pattern)?.is_match(&text))
+                let pattern = self.pattern(&pattern)?;
+                self.budget.spend(pattern.running_steps(text.len()))?;
+                Item::Boolean(pattern.is_match(&text))
             }
             (Function::Name, arguments) => {
                 let item = match arguments {
@@ -762,6 +764,7 @@ impl<'a> Evaluator<'_, 'a> {
                     let message = "the pattern of replace matches the empty string";
                     return Err(EvaluationError::dynamic("FORX0003", message));
                 }
+                self.budget.spend(pattern.running_steps(text.len()))?;
                 let replaced = pattern.replace_all(&text, replacement).into_owned();
                 self.budget.spend(replaced.len())?;
                 Item::String(replaced.into())
@@ -849,6 +852,7 @@ impl<'a> Evaluator<'_, 'a> {
             (Function::False, _) => Item::Boolean(false),
             (Function::Matches(pattern), [text]) => {
                 let text = self.text(text, focus)?;
+                self.budget.spend(pattern.running_steps(text.len()))?;
                 Item::Boolean(pattern.is_match(&text))
             }
             (Function::NormalizeSpace, arguments) => {
@@ -928,6 +932,7 @@ impl<'a> Evaluator<'_, 'a> {
                 if text.is_empty() {
                     return Ok(Vec::new());
                 }
+                self.budget.spend(pattern.running_steps(text.len()))?;
                 let mut tokens = Vec::new();
                 for token in pattern.split(&text) {
                     self.push(&mut tokens, token)?;
@@ -974,6 +979,9 @@ impl<'v, 'a> Evaluator<'v, 'a> {
             return Ok(Rc::clone(kept));
         }
         self.budget.spend(source.len())?;
+        // Charged before the automaton is built, which can take long.
+        let steps = Pattern::building_steps(source).map_err(EvaluationError::from)?;
+        self.budget.spend(steps)?;
         let pattern = Rc::new(Pattern::compile(source, 0).map_err(EvaluationError::from)?);
         if let Some(cache) = self.cache
             && cache.reserve(1)
