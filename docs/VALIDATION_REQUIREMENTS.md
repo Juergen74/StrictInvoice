@@ -83,7 +83,7 @@ Verified on CEN 1.3.16 (`EN16931-CII-validation.sch`) and XRechnung 2.6.0
 
 | Construct | Behaviour |
 |---|---|
-| `include` | `href` is relative to the folder of the including file, with `.` and `..`. A URL, an absolute path, a path that leaves the given files, a missing or unreadable file, and a file that includes itself are problems. At most 64 included files |
+| `include` | `href` is relative to the folder of the including file, with `.` and `..`. A URL, an absolute path, a path that leaves the given files, a missing or unreadable file, and a file that includes itself are problems. At most 64 included files. The whole expansion, with every include and abstract pattern, has at most 100,000 elements and 64 levels, counted across files before anything is compiled; past either limit the file is refused as unsupported, so a file that includes another many times cannot make the work grow |
 | Rule files in ISO-8859-1 | Read when every byte is ASCII, which reads the same in both encodings: the declaration is blanked and all positions stay. Otherwise refused with the encoding named. Two CEN files are ASCII only |
 | `phase`, `active` | Each `active` must name a pattern that is there. Without `defaultPhase`, or with `#ALL`, all patterns are active; a default phase that leaves patterns out is unsupported. Both files have no default phase |
 | Abstract patterns, `is-a`, `param` | Compiled once for each instance; an abstract pattern alone is not counted. `$name` is replaced by the parameter's value in contexts, tests, `let` values and message expressions, taking the whole name, so `$a-b` is never read as `$a`. White space around a parameter name is not part of it (CEN has `name="Seller "`). A duplicated parameter is a problem, except the one below |

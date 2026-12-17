@@ -719,7 +719,7 @@ fn too_many_assertions_are_refused_before_any_expression_is_compiled() {
     let [problem] = problems.as_slice() else {
         panic!("{} problems", problems.len());
     };
-    let expected = "a rule file with 20001 assertions, more than the limit of 20000,";
+    let expected = "a rule file with more than 20000 assertions";
     assert_eq!(problem.kind, ProblemKind::Unsupported(expected.into()));
     assert_eq!(problem.file, "zoo.sch");
     // The first one beyond the limit.
@@ -1080,4 +1080,60 @@ fn contexts_may_be_relative_and_unions() {
             [placement(2, 4, 0, 0), placement(2, 2, 2, 0)]
         );
     });
+}
+
+#[test]
+fn includes_that_repeat_a_file_stop_at_the_expansion_limit() {
+    // Each file includes the next one twice: 30 files expand to more than a
+    // billion elements. Without a limit on the total this test would not end.
+    let mut list = Vec::new();
+    let main = format!("{SCHEMA_START}<pattern><include href='d1.sch'/></pattern></schema>");
+    list.push(("rules/main.sch".to_owned(), main));
+    for level in 1..=30 {
+        let next = format!("d{}.sch", level + 1);
+        let text = if level == 30 {
+            "<p xmlns='http://purl.oclc.org/dsdl/schematron'/>".to_owned()
+        } else {
+            format!(
+                "<p xmlns='http://purl.oclc.org/dsdl/schematron'>\
+                 <include href='{next}'/><include href='{next}'/></p>"
+            )
+        };
+        list.push((format!("rules/d{level}.sch"), text));
+    }
+    let list: Vec<(&str, &str)> = list.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+    let problems = Schematron::compile("rules/main.sch", &files(&list)).expect_err("refused");
+    let [problem] = problems.as_slice() else {
+        panic!("{problems:?}");
+    };
+    let expected = "a rule file that expands to more than 100000 elements";
+    assert_eq!(problem.kind, ProblemKind::Unsupported(expected.into()));
+    assert!(problem.position.is_some());
+}
+
+#[test]
+fn nesting_across_files_beyond_the_limit_is_refused() {
+    // Each file nests 30 elements, within what the XML parser allows; three of
+    // them nest 90 when included into each other.
+    let nested = |inner: &str| {
+        let open = "<p xmlns='http://purl.oclc.org/dsdl/schematron'>".repeat(30);
+        format!("{open}{inner}{}", "</p>".repeat(30))
+    };
+    let main = format!("{SCHEMA_START}<pattern><include href='a.sch'/></pattern></schema>");
+    let a = nested("<include href='b.sch'/>");
+    let b = nested("<include href='c.sch'/>");
+    let c = nested("");
+    let list = [
+        ("rules/main.sch", main.as_str()),
+        ("rules/a.sch", &a),
+        ("rules/b.sch", &b),
+        ("rules/c.sch", &c),
+    ];
+    let problems = Schematron::compile("rules/main.sch", &files(&list)).expect_err("refused");
+    let [problem] = problems.as_slice() else {
+        panic!("{problems:?}");
+    };
+    let expected = "nesting deeper than 64 elements";
+    assert_eq!(problem.kind, ProblemKind::Unsupported(expected.into()));
+    assert_eq!(problem.file, "rules/c.sch");
 }

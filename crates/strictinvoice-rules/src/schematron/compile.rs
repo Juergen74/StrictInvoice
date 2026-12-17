@@ -26,6 +26,12 @@ const GUIDELINE: [&str; 2] = ["GuidelineSpecifiedDocumentContextParameter", "ID"
 const MAX_INCLUDED: usize = 64;
 /// Nesting of elements that are counted, across files.
 const MAX_DEPTH: usize = 64;
+/// Elements of the rule file with all includes and abstract patterns
+/// expanded. The files can include the same file many times, so neither the
+/// number of files nor the depth bounds this. CEN 1.3.16 has 1,812 and
+/// XRechnung 2.6.0 has 270; five times the limit of assertions leaves room for
+/// their rules, variables and message parts.
+const MAX_EXPANDED: usize = 5 * MAX_ASSERTIONS;
 
 /// The one duplicated parameter that is resolved as the KoSIT validator
 /// resolves it: the first declaration counts. `docs/XRECHNUNG_REVIEW.md`,
@@ -92,11 +98,7 @@ pub(super) fn compile_within(
     let mut source = Tally::default();
     let abstracts = sources.abstracts(name, &root);
     sources.tally(name, &root, &abstracts, &mut source);
-    if let Some((file, position)) = source.beyond.clone() {
-        let construct = format!(
-            "a rule file with {} assertions, more than the limit of {MAX_ASSERTIONS},",
-            source.checks
-        );
+    if let Some((file, position, construct)) = source.stop {
         let kind = ProblemKind::Unsupported(construct);
         return Err(vec![Problem {
             file,
@@ -209,8 +211,11 @@ struct Tally {
     /// The checks of each rule.
     rules: Vec<usize>,
     checks: usize,
-    /// The first check beyond the limit, with its file.
-    beyond: Option<(String, Position)>,
+    /// Elements walked so far.
+    elements: usize,
+    /// Why the walk stopped early, with the file and place: a limit was
+    /// reached. Nothing is compiled then.
+    stop: Option<(String, Position, String)>,
 }
 
 impl From<Tally> for SourceCount {
@@ -382,7 +387,21 @@ impl<'a> Sources<'a> {
         trail: &mut Vec<String>,
         depth: usize,
     ) {
-        if depth > MAX_DEPTH {
+        if tally.stop.is_some() {
+            return;
+        }
+        tally.elements += 1;
+        let limit = if depth > MAX_DEPTH {
+            Some(format!("nesting deeper than {MAX_DEPTH} elements"))
+        } else if tally.elements > MAX_EXPANDED {
+            Some(format!(
+                "a rule file that expands to more than {MAX_EXPANDED} elements"
+            ))
+        } else {
+            None
+        };
+        if let Some(construct) = limit {
+            tally.stop = Some((file.to_owned(), node.position(), construct));
             return;
         }
         match schematron_name(node) {
@@ -398,8 +417,11 @@ impl<'a> Sources<'a> {
             Some("rule") => tally.rules.push(0),
             Some("assert" | "report") => {
                 tally.checks += 1;
-                if tally.checks == MAX_ASSERTIONS + 1 {
-                    tally.beyond = Some((file.to_owned(), node.position()));
+                if tally.checks > MAX_ASSERTIONS {
+                    let construct =
+                        format!("a rule file with more than {MAX_ASSERTIONS} assertions");
+                    tally.stop = Some((file.to_owned(), node.position(), construct));
+                    return;
                 }
                 if let Some(checks) = tally.rules.last_mut() {
                     *checks += 1;
@@ -420,6 +442,9 @@ impl<'a> Sources<'a> {
         depth: usize,
     ) {
         for (child_file, child) in self.children(file, node, trail, &mut Vec::new()) {
+            if tally.stop.is_some() {
+                return;
+            }
             let entered = child_file != file;
             if entered {
                 trail.push(child_file.clone());

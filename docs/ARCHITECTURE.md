@@ -392,6 +392,7 @@ The inspected ZIP has SHA-256
 | Invoice size; nodes; depth | 50 MB; 1 million; 64 |
 | Attributes of one element; namespace declarations in scope | 256; 256 |
 | Assertions per profile | 20,000 |
+| Included rule files; expanded elements of a rule file; their nesting | 64; 100,000; 64 |
 | Tokens; nesting per expression | 10,000; 64 |
 | Evaluation steps per invoice | 500 million |
 
