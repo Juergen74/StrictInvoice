@@ -503,15 +503,17 @@ of 2026-08-31 was added for this, with SHA-256
 `1e81ef7563e0fa04c0e0b0631318a7e0843a3c0beb57d83ef95ac0c4a095e3d7`. Nothing of
 these files is in the repository.
 
-`oracle-compare kosit-record` runs the validator through its Java API on 79
+`oracle-compare kosit-record` runs the validator through its Java API on 84
 invoices: the 41 CII instances of the test suite, the 15 CII examples of CEN
-1.3.16, the four XRechnung examples of ZUGFeRD 2.5.2, and 19 altered copies of
+1.3.16, the four XRechnung examples of ZUGFeRD 2.5.2, and 24 altered copies of
 test suite invoice 01.01a, made in memory. It writes the compact baseline
 [`kosit-xrechnung-2026-08-31.tsv`](../tools/oracle-compare/baseline/kosit-xrechnung-2026-08-31.tsv):
 for each invoice its guideline IDs, the scenarios whose match is true, the
 selected scenario or none, the steps with their `valid` flag, processing errors,
-the counts, the assessment and the recommendation of the API; for each message
-its code with the level before and after the overrides. `kosit-check` and the
+the counts after the overrides, each step's counts before the overrides as the
+report's overview table shows them, the assessment and the recommendation of
+the API; for each message its code with the level before and after the
+overrides. A match that cannot be evaluated is recorded as `6:error`. `kosit-check` and the
 test `kosit_baseline` run it again and fail on any difference, or if one of the
 claims below no longer holds. The claims are also checked against the recorded
 file by an ordinary unit test.
@@ -521,13 +523,14 @@ The IDs are those the tool reports.
 
 | ID | Semantics |
 |---|---|
-| K1 | All 11 scenarios are tried; their order does not matter. A scenario is selected only if exactly one match is true. Two true matches (CIUS and Extension, or CIUS and plain EN 16931) select none |
+| K0 | Not a semantic claim, but a check of the corpus: exactly 41 test suite, 15 CEN, 4 ZUGFeRD and 24 altered invoices, 84 in all, with unique labels, and all 41 test suite invoices accepted |
+| K1 | All 11 scenarios are tried; their order does not matter. A scenario is selected only if exactly one match is true. Two true matches (CIUS and Extension, or CIUS and plain EN 16931) select none. The tool counts a match that could not be evaluated as not true, and keeps it visible in the baseline |
 | K2 | Without a selected scenario only the XML step runs and the invoice is rejected. Seen for unknown IDs, an older XRechnung ID (`xrechnung_2.1`, `_2.3`), a Factur-X ID, an empty ID, another root namespace and two true matches |
 | K3 | A document that is not well-formed fails the XML step, has no scenario, and is rejected |
 | K4 | The scenario is chosen before the XSD runs. After an XSD error no Schematron step runs, and the invoice is rejected |
 | K5 | A dynamic error in a Schematron step (seen: `normalize-space` on two guideline IDs, in the CEN rules) is reported only as a processing error. The step stays `valid="true"` without messages, the later XRechnung step still runs, the report says reject, and the Java API gives `UNDEFINED`. Otherwise the API follows the report |
 | K6 | With a scenario and no processing error the invoice is accepted if and only if no message has the level `error` after the overrides. Warnings and information alone are accepted |
-| K7 | The overrides are those of the selected scenario, by message code. The report keeps the original level on each message (`fatal` appears as `error`) and shows the level after the overrides in its table; the tool checks that both agree with the configuration. The report's summary line counts levels before the overrides |
+| K7 | The overrides are those of the selected scenario, by message code. The report keeps the original level on each message (`fatal` appears as `error`) and shows the level after the overrides in its table of messages; the tool checks that both agree with the configuration, and that the counts after the overrides are those of the messages. The report's overview table, present only when there are messages, counts each step's messages by their level **before** the overrides; the tool extracts it and checks it against the original levels. The sentence above that table uses the same counts; it was only inspected, not extracted |
 | K8 | The `valid` flag of a Schematron step is false if and only if a message has the level `error` or `warning` before the overrides. It does not decide acceptance (K6) |
 | K9 | The match compares each text node of the guideline ID with the expected string. CDATA and a character reference match; a comment inside the ID splits it and does not match; spaces around it do not match |
 
@@ -546,6 +549,7 @@ Observed outcomes:
 Not observed, and therefore **Specified** from the validator's code at most:
 
 - A match expression that raises an error. The validator logs it and counts the
-  scenario as not matching.
+  scenario as not matching. None of the 84 invoices causes one; the tool would
+  record it as `6:error`.
 - A dynamic error in the XRechnung Schematron step.
 - The UBL scenarios. They are out of scope.

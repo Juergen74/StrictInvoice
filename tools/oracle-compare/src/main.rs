@@ -147,9 +147,12 @@ const KOSIT_HEADER: &str = "\
 # meta: name, SHA-256 of the supplied file
 # scenario: position, name, Schematron steps, overrides as code=level
 # invoice: label, SHA-256, guideline IDs (\\s is a space), positions of all
-#   scenarios whose match is true, selected scenario, steps with their valid
-#   flag, processing errors, effective errors/warnings/information, assessment
-#   in the report, accept recommendation of the Java API
+#   scenarios whose match is true (N:error if it could not be evaluated),
+#   selected scenario, steps with their valid
+#   flag, processing errors, errors/warnings/information after the overrides,
+#   each step's errors/warnings/information before the overrides from the
+#   report's overview table (- if it has none), assessment in the report,
+#   accept recommendation of the Java API
 # finding: label, step, code, level in the report, level after the overrides
 #   as the report's table shows it, count
 ";

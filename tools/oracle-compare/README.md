@@ -67,7 +67,7 @@ is unpacked into a temporary folder, because the validator loads it from files,
 and deleted afterwards. The invoices and their altered copies stay in memory.
 
 `kosit-record` writes `baseline/kosit-xrechnung-2026-08-31.tsv`, but only if the
-claims K1 to K9 of `VALIDATION_REQUIREMENTS.md`, section 9, hold. `kosit-check`
+claims K0 to K9 of `VALIDATION_REQUIREMENTS.md`, section 9, hold. `kosit-check`
 and the test `kosit_baseline` fail on any difference. `kosit-reports` also
 writes each complete report to the folder given, for inspection; never put that
 folder in the repository. Without the first variable the test prints `SKIPPED`;

@@ -25,8 +25,8 @@ mod kosit;
 
 pub use compare::{Comparison, compare_altered};
 pub use kosit::{
-    CEN_VARIABLE, CONFIGURATION_VARIABLE, KositSetup, TESTSUITE_INVOICES, TESTSUITE_VARIABLE,
-    VALIDATOR_VARIABLE, kosit_baseline_path, kosit_problems,
+    CEN_VARIABLE, CONFIGURATION_VARIABLE, GROUPS, KositSetup, TESTSUITE_INVOICES,
+    TESTSUITE_VARIABLE, VALIDATOR_VARIABLE, kosit_baseline_path, kosit_problems,
 };
 
 const JARS: [&str; 3] = [

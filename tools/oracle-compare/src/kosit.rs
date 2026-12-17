@@ -23,6 +23,15 @@ pub const CEN_VARIABLE: &str = "STRICTINVOICE_CEN_CII";
 /// CII instances in the XRechnung test suite of 2026-08-31.
 pub const TESTSUITE_INVOICES: usize = 41;
 
+/// The invoice groups of the baseline: label prefix and number of invoices.
+/// 41 + 15 + 4 + 24 = 84.
+pub const GROUPS: [(&str, usize); 4] = [
+    ("testsuite/", TESTSUITE_INVOICES),
+    ("cen/", 15),
+    ("zugferd/", 4),
+    ("altered/", 24),
+];
+
 /// Where the official files and programs are.
 #[derive(Debug)]
 pub struct KositSetup {
@@ -107,9 +116,15 @@ struct Invoice<'a> {
     steps: Vec<(&'a str, bool)>,
     errors: &'a str,
     counts: [usize; 3],
+    /// Per step, the counts before the overrides from the report's overview
+    /// table, or `None` if the report has no such table.
+    summary: Option<Vec<StepCounts<'a>>>,
     assessment: &'a str,
     recommendation: &'a str,
 }
+
+/// A step and its errors/warnings/information, `None` if they cannot be read.
+type StepCounts<'a> = (&'a str, Option<[usize; 3]>);
 
 /// One `finding` line.
 struct Finding<'a> {
@@ -160,18 +175,41 @@ pub fn kosit_problems(result: &str) -> Vec<String> {
             format!("{} scenarios, not 11", scenarios.len()),
         );
     }
+    // K0: the complete corpus, each group with its number of invoices.
+    let mut labels = BTreeSet::new();
+    for i in &invoices {
+        claim(
+            "K0",
+            labels.insert(i.label),
+            format!("{}: the label occurs more than once", i.label),
+        );
+        claim(
+            "K0",
+            GROUPS.iter().any(|(prefix, _)| i.label.starts_with(prefix)),
+            format!("{}: the label belongs to no group", i.label),
+        );
+    }
+    for (prefix, expected) in GROUPS {
+        let found = invoices
+            .iter()
+            .filter(|i| i.label.starts_with(prefix))
+            .count();
+        claim(
+            "K0",
+            found == expected,
+            format!("{found} invoices in {prefix}, not {expected}"),
+        );
+    }
+    let total: usize = GROUPS.iter().map(|(_, n)| n).sum();
+    claim(
+        "K0",
+        invoices.len() == total,
+        format!("{} invoices, not {total}", invoices.len()),
+    );
     let testsuite = invoices
         .iter()
         .filter(|i| i.label.starts_with("testsuite/"))
         .collect::<Vec<_>>();
-    claim(
-        "K0",
-        testsuite.len() == TESTSUITE_INVOICES,
-        format!(
-            "{} test suite invoices, not {TESTSUITE_INVOICES}",
-            testsuite.len()
-        ),
-    );
     for i in &testsuite {
         claim(
             "K0",
@@ -186,10 +224,16 @@ pub fn kosit_problems(result: &str) -> Vec<String> {
         let processing_error = i.errors != "-";
         let well_formed = i.matching != ["not-well-formed"];
         // K1: a scenario is selected if and only if exactly one match is true.
-        let expected = match i.matching.as_slice() {
-            [one] if well_formed && *one != "-" && !one.contains(':') => {
-                scenarios.get(one).copied().unwrap_or("?")
-            }
+        // A match that could not be evaluated (`6:error`) is not a true match;
+        // it stays in the baseline so that it can be seen.
+        let true_matches: Vec<&str> = i
+            .matching
+            .iter()
+            .copied()
+            .filter(|m| well_formed && *m != "-" && !m.contains(':'))
+            .collect();
+        let expected = match true_matches.as_slice() {
+            [one] => scenarios.get(one).copied().unwrap_or("?"),
             _ => "-",
         };
         claim(
@@ -197,10 +241,10 @@ pub fn kosit_problems(result: &str) -> Vec<String> {
             i.scenario == expected,
             format!("{label}: matches {:?}, selected {}", i.matching, i.scenario),
         );
-        if i.matching.len() > 1 {
+        if true_matches.len() > 1 {
             seen.insert("several");
         }
-        if well_formed && i.matching == ["-"] {
+        if well_formed && true_matches.is_empty() {
             seen.insert("none");
         }
         // K2: without a scenario only the XML step runs, and the invoice is rejected.
@@ -284,6 +328,36 @@ pub fn kosit_problems(result: &str) -> Vec<String> {
             counts == i.counts,
             format!("{label}: counts {:?}, findings give {counts:?}", i.counts),
         );
+        // K7: the report's overview table counts each step's messages by their
+        // level before the overrides. It is there only when there are messages.
+        match &i.summary {
+            None => claim(
+                "K7",
+                own.is_empty(),
+                format!("{label}: messages, but no overview table"),
+            ),
+            Some(steps) => {
+                seen.insert("summary");
+                for (step, shown) in steps {
+                    let mut original = [0; 3];
+                    for f in own.iter().filter(|f| f.step == *step) {
+                        if let Some(slot) = LEVELS.iter().position(|l| *l == f.level) {
+                            original[slot] += f.count;
+                        }
+                    }
+                    claim(
+                        "K7",
+                        *shown == Some(original),
+                        format!("{label}: {step} shows {shown:?}, messages give {original:?}"),
+                    );
+                }
+                claim(
+                    "K7",
+                    steps.len() == i.steps.len(),
+                    format!("{label}: the overview table does not list every step"),
+                );
+            }
+        }
         // K8: a Schematron step is valid if and only if none of its messages has
         // the level error or warning before the overrides.
         for (step, valid) in i.steps.iter().filter(|(id, _)| id.starts_with("val-sch")) {
@@ -333,6 +407,7 @@ pub fn kosit_problems(result: &str) -> Vec<String> {
         "raised",
         "lowered",
         "rejected-by-override",
+        "summary",
     ] {
         claim(
             "K10",
@@ -354,6 +429,7 @@ fn invoice<'a>(row: &[&'a str]) -> Option<Invoice<'a>> {
         steps,
         errors,
         counts,
+        summary,
         assessment,
         recommendation,
     ] = row
@@ -365,20 +441,37 @@ fn invoice<'a>(row: &[&'a str]) -> Option<Invoice<'a>> {
         let (id, valid) = step.split_once('=')?;
         parsed_steps.push((id, valid == "true"));
     }
-    let numbers: Vec<usize> = counts
-        .split('/')
-        .map(|n| n.parse().ok())
-        .collect::<Option<_>>()?;
+    let summary = match *summary {
+        "-" => None,
+        text => {
+            let mut parsed = Vec::new();
+            for step in text.split(',') {
+                let (id, shown) = step.split_once(':')?;
+                parsed.push((id, three(shown)));
+            }
+            Some(parsed)
+        }
+    };
     Some(Invoice {
         label,
+        summary,
         matching: matching.split(',').collect(),
         scenario,
         steps: parsed_steps,
         errors,
-        counts: numbers.try_into().ok()?,
+        counts: three(counts)?,
         assessment,
         recommendation,
     })
+}
+
+/// Errors/warnings/information written as `e/w/i`.
+fn three(text: &str) -> Option<[usize; 3]> {
+    let numbers: Vec<usize> = text
+        .split('/')
+        .map(|n| n.parse().ok())
+        .collect::<Option<_>>()?;
+    numbers.try_into().ok()
 }
 
 fn finding<'a>(row: &[&'a str]) -> Option<Finding<'a>> {
@@ -407,6 +500,137 @@ mod tests {
     #[test]
     fn the_recorded_baseline_shows_the_documented_semantics() {
         assert_eq!(kosit_problems(&recorded()), Vec::<String>::new());
+    }
+
+    /// The recorded baseline with each `invoice` line changed by `change`, which
+    /// gets the fields and returns the new lines.
+    fn with_invoices(change: impl Fn(Vec<String>) -> Vec<Vec<String>>) -> String {
+        let mut lines = Vec::new();
+        for line in recorded().lines() {
+            if line.starts_with("invoice\t") {
+                let fields = line.split('\t').map(str::to_owned).collect();
+                lines.extend(change(fields).into_iter().map(|f| f.join("\t")));
+            } else {
+                lines.push(line.to_owned());
+            }
+        }
+        lines.join("\n")
+    }
+
+    fn claims(text: &str, id: &str) -> Vec<String> {
+        let prefix = format!("{id}:");
+        kosit_problems(text)
+            .into_iter()
+            .filter(|p| p.starts_with(&prefix))
+            .collect()
+    }
+
+    #[test]
+    fn a_missing_invoice_breaks_the_corpus() {
+        let text = with_invoices(|f| {
+            if f[1] == "cen/examples/CII_example1.xml" {
+                Vec::new()
+            } else {
+                vec![f]
+            }
+        });
+        let problems = claims(&text, "K0");
+        assert!(problems.iter().any(|p| p.contains("14 invoices in cen/")));
+        assert!(problems.iter().any(|p| p.contains("83 invoices, not 84")));
+    }
+
+    #[test]
+    fn a_duplicate_label_breaks_the_corpus() {
+        let text = with_invoices(|f| {
+            if f[1] == "altered/guideline-cius" {
+                vec![f.clone(), f]
+            } else {
+                vec![f]
+            }
+        });
+        let problems = claims(&text, "K0");
+        assert!(problems.iter().any(|p| p.contains("occurs more than once")));
+        assert!(problems.iter().any(|p| p.contains("85 invoices, not 84")));
+    }
+
+    #[test]
+    fn a_wrong_group_count_breaks_the_corpus() {
+        // Same total, but one CEN example counted as a ZUGFeRD example.
+        let text = with_invoices(|mut f| {
+            if f[1] == "cen/examples/CII_example1.xml" {
+                f[1] = "zugferd/CII_example1.xml".into();
+            }
+            vec![f]
+        });
+        let problems = claims(&text, "K0");
+        assert!(problems.iter().any(|p| p.contains("14 invoices in cen/")));
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("5 invoices in zugferd/"))
+        );
+        // A label outside the four groups.
+        let text = with_invoices(|mut f| {
+            if f[1] == "altered/guideline-cius" {
+                f[1] = "other/guideline-cius".into();
+            }
+            vec![f]
+        });
+        assert!(
+            claims(&text, "K0")
+                .iter()
+                .any(|p| p.contains("belongs to no group"))
+        );
+    }
+
+    #[test]
+    fn a_match_that_could_not_be_evaluated_is_not_a_true_match() {
+        // One true match and one match error: the true match is selected.
+        let text = with_invoices(|mut f| {
+            if f[1] == "altered/guideline-cius" {
+                assert_eq!(f[4], "6");
+                f[4] = "6,7:error".into();
+            }
+            vec![f]
+        });
+        assert_eq!(claims(&text, "K1"), Vec::<String>::new());
+        // Only a match error: nothing may be selected.
+        let text = with_invoices(|mut f| {
+            if f[1] == "altered/guideline-cius" {
+                f[4] = "6:error".into();
+            }
+            vec![f]
+        });
+        assert_eq!(claims(&text, "K1").len(), 1);
+    }
+
+    #[test]
+    fn the_overview_counts_are_checked_against_the_original_levels() {
+        // CII-SR-465 is a warning in the overview, but an error after the override.
+        let text = with_invoices(|mut f| {
+            if f[1] == "zugferd/XRECHNUNG_Einfach.xml" {
+                assert!(f[9].contains("val-sch.1:0/1/0"));
+                f[9] = f[9].replace("val-sch.1:0/1/0", "val-sch.1:1/0/0");
+            }
+            vec![f]
+        });
+        assert_eq!(claims(&text, "K7").len(), 1);
+        // A report with messages must have the overview table.
+        let text = with_invoices(|mut f| {
+            if f[1] == "zugferd/XRECHNUNG_Einfach.xml" {
+                f[9] = "-".into();
+            }
+            vec![f]
+        });
+        assert_eq!(claims(&text, "K7").len(), 1);
+        // A step missing from the overview table.
+        let text = with_invoices(|mut f| {
+            if f[1] == "zugferd/XRECHNUNG_Einfach.xml" {
+                f[9] = f[9].replace("val-sch.2:0/0/0", "val-sch.2:missing");
+            }
+            vec![f]
+        });
+        assert_eq!(claims(&text, "K7").len(), 1);
     }
 
     #[test]
