@@ -1,0 +1,6 @@
+# Local only: corpora may hold official examples, which are never committed.
+/corpus/
+/artifacts/
+/coverage/
+/campaign/
+/target/

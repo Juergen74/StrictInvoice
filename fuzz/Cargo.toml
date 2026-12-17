@@ -1,0 +1,47 @@
+# Coverage-guided fuzzing with cargo-fuzz, which needs a nightly toolchain. It is
+# outside the main workspace, so that the libraries, the normal workflow and CI
+# stay on stable Rust. See README.md.
+[package]
+name = "strictinvoice-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+checks = { path = "checks" }
+libfuzzer-sys = "0.4.10"
+
+[workspace]
+members = [".", "checks"]
+
+[[bin]]
+name = "xml"
+path = "fuzz_targets/xml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xpath"
+path = "fuzz_targets/xpath.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "package"
+path = "fuzz_targets/package.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "validate"
+path = "fuzz_targets/validate.rs"
+test = false
+doc = false
+bench = false
