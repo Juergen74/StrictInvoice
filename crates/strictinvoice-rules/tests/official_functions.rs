@@ -8,8 +8,16 @@
 //! memory that calls each function as the baseline's expression does and
 //! asserts that the result is Saxon's. Where Saxon stopped with an error, the
 //! check must have no answer, with the same error code.
+//!
+//! The calling expressions and the number of cases come from the definition
+//! that `oracle-compare` itself uses, and the baseline must hold exactly
+//! those expressions, so a changed baseline cannot change what is tested.
 
 mod corpus;
+/// The definition of `oracle-compare`, compiled here because a dependency on
+/// that tool would break the layering.
+#[path = "../../../tools/oracle-compare/src/expressions.rs"]
+mod oracle;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -23,8 +31,6 @@ use corpus::{baseline, files_below, list, read};
 const XRECHNUNG: &str = "STRICTINVOICE_XRECHNUNG_SCHEMATRON_FOLDER";
 const RULES: &str = "cii/XRechnung-CII-validation.sch";
 const BASELINE: &str = "xrechnung-functions-2.6.0.tsv";
-/// Cases of each function in the baseline.
-const CASES: [(&str, usize); 3] = [("iban", 640), ("slack", 400), ("zero", 60)];
 const STEPS: u64 = 200_000_000;
 
 fn main() -> ExitCode {
@@ -52,13 +58,30 @@ struct Case {
 
 fn run(folder: &Path) -> Result<String, String> {
     let (expressions, cases) = read_baseline()?;
-    for (function, count) in CASES {
+    let expected: Expressions = oracle::EXPRESSIONS
+        .iter()
+        .map(|(function, expression)| ((*function).to_owned(), (*expression).to_owned()))
+        .collect();
+    if expressions != expected {
+        return Err(format!(
+            "the baseline's expressions are not those of oracle-compare:\n\
+             baseline:       {expressions:?}\n\
+             oracle-compare: {expected:?}"
+        ));
+    }
+    for (function, count) in oracle::CASES {
         let found = cases.iter().filter(|it| it.function == function).count();
-        if found != count || !expressions.contains_key(function) {
+        if found != count {
             return Err(format!(
                 "the baseline has {found} cases of {function}, not {count}"
             ));
         }
+    }
+    if cases.len() != oracle::CASES.iter().map(|it| it.1).sum::<usize>() {
+        return Err(format!(
+            "the baseline has cases of other functions: {}",
+            cases.len()
+        ));
     }
 
     let folder = folder.join("schematron");
@@ -163,7 +186,12 @@ fn read_baseline() -> Result<(Expressions, Vec<Case>), String> {
         let fields: Vec<String> = line.split('\t').map(unescape).collect();
         match fields.as_slice() {
             [kind, function, expression] if kind == "expression" => {
-                expressions.insert(function.clone(), expression.clone());
+                if expressions
+                    .insert(function.clone(), expression.clone())
+                    .is_some()
+                {
+                    return Err(format!("the baseline has two expressions for {function}"));
+                }
             }
             [kind, function, result, values @ ..] if kind == "case" => cases.push(Case {
                 function: function.clone(),

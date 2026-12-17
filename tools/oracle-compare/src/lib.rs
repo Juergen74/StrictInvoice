@@ -21,6 +21,7 @@ pub const SAXON_VARIABLE: &str = "STRICTINVOICE_SAXON_DIR";
 pub const JAVA_VARIABLE: &str = "STRICTINVOICE_JAVA";
 
 mod compare;
+mod expressions;
 mod functions;
 mod kosit;
 

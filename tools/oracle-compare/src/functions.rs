@@ -20,16 +20,7 @@ pub const SCHEMATRON_VARIABLE: &str = "STRICTINVOICE_XRECHNUNG_SCHEMATRON_FOLDER
 /// The compiled rules in that release.
 const XSLT: &str = "schematron/cii/XRechnung-CII-validation.xsl";
 
-/// Each function, with the expression that calls it on the values of a case,
-/// which are its `v` children.
-pub const EXPRESSIONS: [(&str, &str); 3] = [
-    ("iban", "string(xr:checkIBAN(string(v)))"),
-    ("slack", "string(u:slack(v[1], v[2], v[3]))"),
-    ("zero", "string(u:decimalOrZero(v))"),
-];
-
-/// Cases of each function, as the generator makes them.
-pub const CASES: [(&str, usize); 3] = [("iban", 640), ("slack", 400), ("zero", 60)];
+pub use crate::expressions::{CASES, EXPRESSIONS};
 
 /// A call of a function on generated values.
 #[derive(Debug, Clone, PartialEq, Eq)]
