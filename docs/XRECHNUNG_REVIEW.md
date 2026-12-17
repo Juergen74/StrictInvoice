@@ -248,11 +248,30 @@ Verified:
 | Built-in types | token, string, decimal, boolean, base64Binary | Also anyURI, date, dateTime |
 | Choices | One branch each | Three with two branches |
 
-- Every type and child element of Factur-X EN 16931 exists in D16B, so that
-  profile is a strict subset.
-- Factur-X EXTENDED has five elements that D16B does not have (for example
-  `BatchID` in a trade product). XRechnung and Factur-X EXTENDED therefore
-  cannot share one schema. Each keeps its own.
+**Factur-X EN 16931 is not a strict subset of D16B.** Every type name and child
+element name of it exists in D16B, but one content model is looser: in the
+header trade settlement, Factur-X EN 16931 allows `InvoiceReferencedDocument`
+any number of times, and D16B at most once. An invoice with two such references
+can therefore be valid against Factur-X EN 16931 and invalid against D16B.
+
+This was checked type by type, for all 60 named complex types, the 10 simple
+types and the anonymous ones: particle kind, order of the children, their
+occurrence limits, their type names, the base of simple content, and the
+attributes with their `use` and `fixed` values. Apart from the one difference
+above, each Factur-X type allows only what the D16B type of the same name
+allows: Factur-X requires five attributes that D16B leaves optional, and its
+`format` attributes are `xs:string` where D16B has a type derived from
+`xs:string` without facets. Types are compared by name, not by expanding
+references, so this is a check of these two schema sets, not a general proof.
+
+The same check for Factur-X EXTENDED finds seven differences: the same looser
+`InvoiceReferencedDocument`, five elements that D16B does not have (for example
+`BatchID` in a trade product), and one attribute, `listID` of the allowance
+reason code, that D16B fixes to one value and Factur-X leaves free.
+
+Consequences:
+
+- XRechnung and the Factur-X profiles cannot share a schema. Each keeps its own.
 - XRechnung relies on Schematron, not on the schema, to forbid most of the
   extra D16B elements (the CEN syntax rules CII-SR-*, mostly warnings).
 
@@ -511,6 +530,36 @@ the API change itself is small and additive.
    flags, messages, contexts); XPath additions and XSLT functions; scenarios,
    several rule files and severities; comparison with the KoSIT validator. Each
    would be its own milestone.
+
+### Decisions of 2026-12-17
+
+Answered in the review of this report:
+
+1. Yes. The rules come from the official CEN and XRechnung releases and the
+   KoSIT configuration, all supplied by the user and never distributed.
+2. CII-SR-282 follows KoSIT, the first declaration, recorded as an explicit
+   deviation. Any other duplicated declaration stays a compilation problem.
+3. A combination of (a) and (c): a static call graph of the functions.
+   Provably unused functions do not make a profile `Partial`. Reachable
+   functions run in a small, explicitly supported and resource-bounded subset
+   of XSLT, and an unsupported construct in a reachable function still
+   prevents a complete result. No general XSLT engine.
+4. Yes. A configuration is accepted only with exactly the CEN and XRechnung
+   versions it names. All source versions and fingerprints are recorded, and
+   other combinations are refused.
+5. Yes. `Valid` corresponds to KoSIT's acceptance, not its per-step `valid`
+   flag. `Information` is added, and findings show the original and the
+   effective severity. Unsupported or unexecuted validation never gives `Valid`.
+6. All four CII scenarios, with their exact selection order and overrides. A
+   scenario is never chosen from an assumption about the invoice.
+7. Yes, as a development-only oracle, never a runtime dependency. It must run
+   locally before any of its behaviour is relied on.
+8. Bounded milestones, with an official KoSIT baseline first: the official
+   examples, scenario selection, behaviour after an XSD failure and on runtime
+   errors, all observed before implementation relies on them.
+
+M11 stays a design report. The first implementation milestone is decided
+separately.
 
 ## 10. Uncertainties
 
