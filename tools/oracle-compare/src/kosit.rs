@@ -72,6 +72,17 @@ impl KositSetup {
         Ok(Some(Self { files, java }))
     }
 
+    /// The validator, the configuration, the test suite, the CEN release and
+    /// the ZUGFeRD package.
+    pub fn files(&self) -> &[PathBuf; 5] {
+        &self.files
+    }
+
+    /// The `java` program.
+    pub fn java(&self) -> &OsString {
+        &self.java
+    }
+
     /// Runs the validator and returns its result lines. With `reports`, the
     /// complete reports are also written to that local folder, for inspection.
     pub fn run(&self, reports: Option<&Path>) -> Result<String, String> {

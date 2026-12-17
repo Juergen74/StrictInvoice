@@ -1,7 +1,8 @@
 # StrictInvoice
 
 Strict validation of electronic invoices in Rust: ZUGFeRD and Factur-X with the
-profiles MINIMUM, BASIC WL, BASIC, EN 16931 and EXTENDED. It needs no Java, no
+profiles MINIMUM, BASIC WL, BASIC, EN 16931 and EXTENDED, and XRechnung and
+EN 16931 in the CII syntax with the KoSIT configuration. It needs no Java, no
 Python and no external Schematron tool.
 
 **Strict** means: an invoice is `Valid` only if every check of the official rules
@@ -38,6 +39,30 @@ The caller chooses the profile. The profile named in the invoice is checked by
 the rules, and never used to pick other rules. A loaded `StrictInvoice` can be
 shared between threads.
 
+### XRechnung
+
+XRechnung rules are not in the ZUGFeRD package. They come from three files that
+you load yourself: the KoSIT validator configuration for XRechnung 3.0.2 of
+2026-08-31, the CEN CII Schematron release 1.3.16 and the XRechnung Schematron
+release 2.6.0, each a ZIP file or a folder. Only exactly these versions load;
+another combination is refused, never replaced by newer rules.
+
+```rust
+use strictinvoice::StrictInvoice;
+
+let validator = StrictInvoice::load_kosit(
+    "xrechnung-3.0.2-validator-configuration-2026-08-31.zip",
+    "en16931-cii-1.3.16.zip",
+    "xrechnung-3.0.2-schematron-2.6.0.zip",
+)?;
+let report = validator.validate_scenario(&std::fs::read("invoice.xml")?)?;
+```
+
+The scenario is chosen from the invoice as KoSIT chooses it: EN 16931,
+XRechnung, XRechnung Extension or XRechnung CVD, in CII. `Valid` means that
+KoSIT accepts the invoice. UBL invoices are not supported and give
+`Incomplete`.
+
 | Status | Meaning |
 |---|---|
 | `Valid` | Well-formed, schema-valid, and no rule failed with an error. Every check has an answer |
@@ -69,17 +94,24 @@ The defaults and the measurements behind them are in
 The results are compared with the official process (Xerces and Saxon-HE running
 the official files) for all 57 examples of the package and about 65,800 altered
 copies of them, in all five profiles. Every result is the same, except three
-documented places where the XPath standard allows either answer. This comparison
-runs locally, because the official package may not be put in the repository.
+documented places where the XPath standard allows either answer.
+
+For XRechnung, the results are compared with the KoSIT validator 1.6.3 for 60
+official CII invoices and about 32,000 altered copies of them. Scenario, every
+rule message and the acceptance are the same. The known differences are listed
+in [VALIDATION_REQUIREMENTS.md, section 9.2](docs/VALIDATION_REQUIREMENTS.md#92-strictinvoice-against-kosit-on-altered-copies-m17):
+where Saxon stops a step on a type error, StrictInvoice reports the one check as
+a gap and is never `Valid`. These comparisons
+run locally, because the official files may not be put in the repository.
 [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) records what exists
 and how each part was tested.
 
 ## Not supported
 
-- XRechnung, not yet. Its rules are not in the ZUGFeRD package and need their
-  own sources.
+- XRechnung and EN 16931 in UBL, and other versions of the KoSIT configuration
+  or the releases than those above.
 - `xsi:type` in an invoice gives `Incomplete`.
-- Out of scope: reading the XML out of a PDF file (pass the XML itself), UBL,
+- Out of scope: reading the XML out of a PDF file (pass the XML itself),
   creating or repairing invoices, and downloading packages.
 
 ## Development

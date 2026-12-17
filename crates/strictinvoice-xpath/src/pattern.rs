@@ -13,7 +13,18 @@ use crate::{CompileError, MAX_NESTING};
 pub(crate) struct Pattern {
     source: String,
     regex: regex::Regex,
+    /// An estimate of the size of the automaton, see [`Translator::weight`].
+    weight: u64,
 }
+
+/// The largest weight of a pattern. Building and running the automaton takes
+/// time in proportion to its size, which the length of the pattern does not
+/// show: `\d{800}` has seven characters and takes 30 ms to build.
+const MAX_WEIGHT: u64 = 20_000;
+
+/// Weight of one character class that the automaton spells out in UTF-8:
+/// `\d`, `.`, a negated class, or one with a character beyond ASCII.
+const UNICODE_CLASS: u64 = 16;
 
 impl PartialEq for Pattern {
     fn eq(&self, other: &Self) -> bool {
@@ -24,22 +35,34 @@ impl PartialEq for Pattern {
 impl Pattern {
     /// `offset` is the place of the pattern in the expression.
     pub(crate) fn compile(source: &str, offset: usize) -> Result<Self, CompileError> {
-        let mut translator = Translator {
-            rest: source.chars().peekable(),
-            offset,
-            nesting: 0,
-            output: String::new(),
-        };
-        translator.alternatives()?;
-        if translator.rest.peek().is_some() {
-            return Err(translator.invalid("a closing parenthesis without an opening one"));
-        }
-        let regex = regex::Regex::new(&translator.output)
+        let (output, weight) = translate(source, offset)?;
+        let regex = regex::Regex::new(&output)
             .map_err(|_| CompileError::limit("size of a regular expression", offset))?;
         Ok(Self {
             source: source.into(),
             regex,
+            weight,
         })
+    }
+
+    /// The evaluation steps to build the automaton of `source` when it is
+    /// known only at evaluation, before it is built: about 2.5 µs for each
+    /// unit of weight. An error is that of [`Self::compile`].
+    pub(crate) fn building_steps(source: &str) -> Result<usize, CompileError> {
+        let (_, weight) = translate(source, 0)?;
+        Ok(steps(weight.saturating_mul(100)))
+    }
+
+    /// The evaluation steps to run the automaton over `length` bytes, beyond
+    /// the one step for each byte that reading the text costs: nothing for a
+    /// small pattern, and for a large one about 2 ns a byte for each 10,000
+    /// units of weight.
+    pub(crate) fn running_steps(&self, length: usize) -> usize {
+        steps(
+            u64::try_from(length)
+                .unwrap_or(u64::MAX)
+                .saturating_mul(self.weight / 128),
+        )
     }
 
     pub(crate) fn is_match(&self, text: &str) -> bool {
@@ -62,6 +85,28 @@ impl Pattern {
     pub(crate) fn source(&self) -> &str {
         &self.source
     }
+}
+
+/// The pattern in the dialect of the `regex` crate, and its weight.
+fn translate(source: &str, offset: usize) -> Result<(String, u64), CompileError> {
+    let mut translator = Translator {
+        rest: source.chars().peekable(),
+        offset,
+        nesting: 0,
+        output: String::new(),
+    };
+    let weight = translator.alternatives()?;
+    if translator.rest.peek().is_some() {
+        return Err(translator.invalid("a closing parenthesis without an opening one"));
+    }
+    if weight > MAX_WEIGHT {
+        return Err(CompileError::limit("size of a regular expression", offset));
+    }
+    Ok((translator.output, weight))
+}
+
+fn steps(steps: u64) -> usize {
+    usize::try_from(steps).unwrap_or(usize::MAX)
 }
 
 /// `\s` is exactly the white space of XML.
@@ -94,15 +139,26 @@ impl Translator<'_> {
         CompileError::unsupported(format!("regular expression: {construct}"), self.offset)
     }
 
-    fn alternatives(&mut self) -> Result<(), CompileError> {
+    /// The alternatives up to a closing parenthesis, and their weight: an
+    /// estimate of the size of the automaton. A character or an ASCII class
+    /// weighs 1, other classes [`UNICODE_CLASS`]; a group weighs its content;
+    /// a counted repetition multiplies by the largest count, since the
+    /// automaton holds that many copies.
+    fn alternatives(&mut self) -> Result<u64, CompileError> {
+        let mut weight: u64 = 0;
         while let Some(c) = self.rest.next_if(|c| *c != ')') {
-            match c {
-                '|' => self.output.push('|'),
+            let atom = match c {
+                '|' => {
+                    self.output.push('|');
+                    continue;
+                }
                 '^' | '$' => {
                     self.output.push_str(if c == '^' { r"\A" } else { r"\z" });
                     if matches!(self.rest.peek(), Some('*' | '+' | '?' | '{')) {
                         return Err(self.unsupported("a quantifier behind ^ or $"));
                     }
+                    weight = weight.saturating_add(1);
+                    continue;
                 }
                 '*' | '+' | '?' | '{' => {
                     return Err(self.invalid("a quantifier with nothing before it"));
@@ -110,33 +166,32 @@ impl Translator<'_> {
                 ']' | '}' => return Err(self.invalid("a closing bracket without an opening one")),
                 '.' => {
                     self.output.push_str(ANY);
-                    self.quantifier()?;
+                    UNICODE_CLASS
                 }
-                '(' => {
-                    self.group()?;
-                    self.quantifier()?;
-                }
-                '[' => {
-                    self.class()?;
-                    self.quantifier()?;
-                }
-                '\\' => {
-                    match self.escape()? {
-                        Escape::Class(class) => self.output.push_str(&format!("[{class}]")),
-                        Escape::Char(c) => self.literal(c),
+                '(' => self.group()?,
+                '[' => self.class()?,
+                '\\' => match self.escape()? {
+                    Escape::Class(class) => {
+                        self.output.push_str(&format!("[{class}]"));
+                        if class == DIGIT { UNICODE_CLASS } else { 1 }
                     }
-                    self.quantifier()?;
-                }
+                    Escape::Char(c) => {
+                        self.literal(c);
+                        1
+                    }
+                },
                 c => {
                     self.literal(c);
-                    self.quantifier()?;
+                    1
                 }
-            }
+            };
+            let copies = self.quantifier()?;
+            weight = weight.saturating_add(atom.saturating_mul(copies));
         }
-        Ok(())
+        Ok(weight)
     }
 
-    fn group(&mut self) -> Result<(), CompileError> {
+    fn group(&mut self) -> Result<u64, CompileError> {
         if self.rest.peek() == Some(&'?') {
             return Err(self.unsupported("a group with (?"));
         }
@@ -146,20 +201,23 @@ impl Translator<'_> {
             return Err(CompileError::limit(name, self.offset));
         }
         self.output.push_str("(?:");
-        self.alternatives()?;
+        let weight = self.alternatives()?;
         self.nesting -= 1;
         if self.rest.next().is_none() {
             return Err(self.invalid("a group without an end"));
         }
         self.output.push(')');
-        Ok(())
+        Ok(weight.max(1))
     }
 
-    /// A hyphen is a character only first or last.
-    fn class(&mut self) -> Result<(), CompileError> {
+    /// A hyphen is a character only first or last. The weight is 1 for a
+    /// class of ASCII characters, and [`UNICODE_CLASS`] otherwise.
+    fn class(&mut self) -> Result<u64, CompileError> {
         self.output.push('[');
+        let mut ascii = true;
         if self.rest.next_if_eq(&'^').is_some() {
             self.output.push('^');
+            ascii = false;
         }
         let mut empty = true;
         loop {
@@ -168,11 +226,14 @@ impl Translator<'_> {
                 Some(']') if empty => return Err(self.invalid("an empty character class")),
                 Some(']') => {
                     self.output.push(']');
-                    return Ok(());
+                    return Ok(if ascii { 1 } else { UNICODE_CLASS });
                 }
                 Some('\\') => {
                     match self.escape()? {
-                        Escape::Class(class) => self.output.push_str(class),
+                        Escape::Class(class) => {
+                            ascii &= class != DIGIT;
+                            self.output.push_str(class);
+                        }
                         Escape::Char(c) => self.literal(c),
                     }
                     if self.rest.peek() == Some(&'-') && !self.hyphen_ends() {
@@ -189,6 +250,7 @@ impl Translator<'_> {
                 Some(c) => c,
             };
             empty = false;
+            ascii &= first.is_ascii();
             self.literal(first);
             if !self.hyphen_ends() && self.rest.next_if_eq(&'-').is_some() {
                 let last = match self.rest.next() {
@@ -201,6 +263,7 @@ impl Translator<'_> {
                 if last < first {
                     return Err(self.invalid("a range with its end before its start"));
                 }
+                ascii &= last.is_ascii();
                 self.output.push('-');
                 self.literal(last);
             }
@@ -230,12 +293,16 @@ impl Translator<'_> {
         }
     }
 
-    /// `*`, `+`, `?`, `{n}`, `{n,}` or `{n,m}`.
-    fn quantifier(&mut self) -> Result<(), CompileError> {
-        match self.rest.peek() {
+    /// `*`, `+`, `?`, `{n}`, `{n,}` or `{n,m}`, and the number of copies of
+    /// the atom before it in the automaton.
+    fn quantifier(&mut self) -> Result<u64, CompileError> {
+        let number = |digits: &str| digits.parse::<u64>().unwrap_or(u64::MAX);
+        let copies = match self.rest.peek() {
             Some(c @ ('*' | '+' | '?')) => {
+                let copies = if *c == '+' { 2 } else { 1 };
                 self.output.push(*c);
                 self.rest.next();
+                copies
             }
             Some('{') => {
                 self.rest.next();
@@ -255,23 +322,29 @@ impl Translator<'_> {
                     return Err(self.invalid("an incomplete quantifier"));
                 }
                 match most {
-                    Some(most) if most == least => self.output.push_str(&format!("{{{least}}}")),
+                    Some(most) if most == least => {
+                        self.output.push_str(&format!("{{{least}}}"));
+                        number(&least)
+                    }
                     Some(most) => {
-                        let number = |digits: &str| digits.parse::<u64>().unwrap_or(u64::MAX);
                         if number(&most) < number(&least) {
                             return Err(self.invalid("a quantifier with its end before its start"));
                         }
                         self.output.push_str(&format!("{{{least},{most}}}"));
+                        number(&most)
                     }
-                    None => self.output.push_str(&format!("{{{least},}}")),
+                    None => {
+                        self.output.push_str(&format!("{{{least},}}"));
+                        number(&least).saturating_add(1)
+                    }
                 }
             }
-            _ => return Ok(()),
-        }
+            _ => return Ok(1),
+        };
         match self.rest.peek() {
             Some('?') => Err(self.unsupported("a lazy quantifier")),
             Some('*' | '+' | '{') => Err(self.invalid("two quantifiers in a row")),
-            _ => Ok(()),
+            _ => Ok(copies.max(1)),
         }
     }
 
@@ -403,6 +476,49 @@ mod tests {
         }
     }
 
+    /// The weight follows the size of the automaton, not the length of the
+    /// pattern; the official patterns weigh at most about 130.
+    #[test]
+    fn weights_count_copies_and_unicode_classes() {
+        let weight = |pattern: &str| Pattern::compile(pattern, 0).map(|it| it.weight);
+        for (pattern, expected) in [
+            ("abc", 3),
+            ("^a$", 3),
+            ("a|b", 2),
+            ("a*", 1),
+            ("a+", 2),
+            ("a?", 1),
+            ("a{3}", 3),
+            ("a{2,5}", 5),
+            ("a{2,}", 3),
+            ("[a-z]", 1),
+            (r"[\s,]", 1),
+            ("[^a]", 16),
+            (r"[a\d]", 16),
+            ("[a-\u{e9}]", 16),
+            (".", 16),
+            (r"\d", 16),
+            (r"\s", 1),
+            ("(ab){3}", 6),
+            ("()", 1),
+            (r"(\d{10}){10}", 1_600),
+            (r"\d{1250}", 20_000),
+            (r"^[^@\s]+@([^@.\s]+\.)+[^@.\s]+$", 133),
+        ] {
+            assert_eq!(weight(pattern), Ok(expected), "{pattern}");
+        }
+        let Ok(pattern) = Pattern::compile(r"\d{1000}", 0) else {
+            panic!("refused");
+        };
+        assert_eq!(Pattern::building_steps(r"\d{1000}"), Ok(1_600_000));
+        assert!(Pattern::building_steps(r"\d{1251}").is_err());
+        assert_eq!(pattern.running_steps(1_000), 125_000);
+        let Ok(small) = Pattern::compile(r"^[0-9]{8}$", 0) else {
+            panic!("refused");
+        };
+        assert_eq!(small.running_steps(1_000), 0);
+    }
+
     #[test]
     fn mistakes_and_sizes_are_refused() {
         for pattern in [
@@ -439,6 +555,9 @@ mod tests {
             nested(65).as_str(),
             r"((\d{1000}){1000}){1000}",
             "a{99999999999}",
+            r"\d{1251}",
+            "(.{40}){40}",
+            "a{20001}",
         ] {
             let result = Pattern::compile(pattern, 0);
             let limit = matches!(&result, Err(error) if matches!(error.kind, CompileErrorKind::LimitReached(_)));

@@ -54,11 +54,14 @@ configuration, as a comparison oracle. It is never part of StrictInvoice.
 | `STRICTINVOICE_XRECHNUNG_TESTSUITE` | Path of `xrechnung-3.0.2-testsuite-2026-08-31.zip` |
 | `STRICTINVOICE_CEN_CII` | Path of the CEN CII release 1.3.16 ZIP |
 | `STRICTINVOICE_ZUGFERD_PACKAGE` | As above, for its four XRechnung examples |
+| `STRICTINVOICE_XRECHNUNG_SCHEMATRON` | Path of the XRechnung Schematron release 2.6.0 ZIP, for `kosit-altered` |
 
 ```bash
 cargo run -p oracle-compare -- kosit-check
 cargo run -p oracle-compare -- kosit-record
 cargo run -p oracle-compare -- kosit-reports /some/local/folder
+cargo run --release -p oracle-compare -- kosit-altered
+cargo test --release -p oracle-compare --test kosit_end_to_end
 ```
 
 The sources and hashes of these files are in `docs/XRECHNUNG_REVIEW.md`,
@@ -72,6 +75,21 @@ and the test `kosit_baseline` fail on any difference. `kosit-reports` also
 writes each complete report to the folder given, for inspection; never put that
 folder in the repository. Without the first variable the test prints `SKIPPED`;
 with it, a missing file is a failure.
+
+`kosit-altered` and the test `kosit_end_to_end` compare StrictInvoice, loaded
+with `load_kosit`, with KoSIT on the 60 official CII invoices and about 32,000
+altered copies of them, made in memory as for `end_to_end`
+(`VALIDATION_REQUIREMENTS.md`, section 9.2). KoSIT runs once, in one Java
+process, and prints each copy as a difference to its invoice, with KoSIT's
+matches, scenario, messages and acceptance; nothing is written to disk. The
+command prints every difference, or, if there is none, writes
+`baseline/kosit-coverage.tsv`: the checks that failed in no copy, and lists the
+copies whose schema step was compared by its outcome only and whose numbers of
+schema findings differ, with both numbers.
+`baseline/kosit-known-differences.tsv` is written by hand and names each check
+with a dynamic error, by step, error code and number of copies. The test fails
+on any other difference, or if either file would change. It takes about three
+minutes with a release build. Without the KoSIT variable it prints `SKIPPED`.
 
 ## XRechnung: the XSLT functions
 

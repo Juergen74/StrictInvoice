@@ -395,10 +395,20 @@ The inspected ZIP has SHA-256
 | Included rule files; expanded elements of a rule file; their nesting | 64; 100,000; 64 |
 | Tokens; nesting per expression | 10,000; 64 |
 | Calls of XSLT functions inside each other | 32 |
+| Weight of one regular expression | 20,000 |
 | Evaluation steps per invoice | 500 million |
 
 One sequence holds at most 2 million items, and one number at most about 2,000
 digits. An evaluation step is about one node, one item or one byte of text.
+
+The weight of a regular expression estimates the size of its automaton, which
+its length does not show: `\d{800}` has seven characters and takes 30 ms to
+build. A character or an ASCII class weighs 1; `\d`, `.`, a negated class or one
+with a character beyond ASCII weighs 16; a repetition multiplies by its largest
+count. The official patterns weigh at most 133. Building the automaton of a
+pattern known only at evaluation costs 100 steps for each unit, charged before
+it is built; matching costs, beyond the byte of text, one more step for each
+byte and each 128 units. Found by fuzzing in M17.
 
 A load limit is a loading error. The limits on entries, paths and sizes hold for
 a folder too. A limit reached during validation is a gap.
@@ -423,6 +433,31 @@ limit of 500 million leaves room above that, and bounds the time for any other
 invoice to roughly 12 seconds on this machine, at about 25 ns for each step.
 These limits therefore stay as they were.
 
+Measured again in M17 for a KoSIT configuration, with the XRechnung test-suite
+invoice `01.01a-INVOICE_uncefact.xml` whose lines, notes or tax entries were
+repeated. Each invoice selects the scenario EN16931 XRechnung (CII) and runs
+the CEN and the XRechnung rules. Loading the configuration with both releases
+takes about 130 ms. Memory is the largest resident size of the process, which
+varied between runs by up to a factor of two for the notes.
+
+| Invoice | Size | Time | Steps | Memory |
+|---|---|---|---|---|
+| 1 line, as published | 10 KB | 5 ms | 134,000 | 28 MB |
+| 1,000 lines | 2.6 MB | 0.7 s | 29 million | 98 MB |
+| 4,000 lines | 10 MB | 2.9 s | 115 million | 300 MB |
+| 10,500 lines, close to 1 million nodes | 27 MB | 7.5 s | 302 million | 380 MB |
+| 11,500 lines | 29 MB | 0.05 s, `Incomplete` (nodes) | | 55 MB |
+| 120,000 notes | 26 MB | 5.4 s | 353 million | 370 to 730 MB |
+| 30,000 tax entries | 7.8 MB | 3.5 s | 138 million | 170 MB |
+
+Before M17 the work grew with the square of the lines: 5,000 lines took 219
+million steps, and about 9,000 lines would have reached the step limit within
+the node limit. Two parts of the evaluation were the cause, described under
+"Work done once". Since then it grows linearly, about 28,700 steps for each line
+and 2,900 for each note, so again the node limit is reached before the step
+limit, and no invoice within 1 million nodes needs more than about 360 million
+steps. The limits therefore stay as they were.
+
 ### Work done once
 
 Within one invoice, a part of an expression that depends neither on the
@@ -433,7 +468,15 @@ outside, such as a code-list lookup, and `some $v in part satisfies key = value`
 use an index of the text. Where text and the comparison could differ, because a
 value is a number or a key has an error, the expression is evaluated without the
 index. Kept parts and indexes count against the limit of 2 million items, and
-using a kept part costs a step.
+using a kept part costs a step. A kept part used as a condition, counted or
+tested with `exists` is not copied: CEN's CII-DT-033 tests a path to all
+quantities of the invoice once for each quantity.
+
+The conditions of a step of a rule context above its last step, such as
+`rsm:SupplyChainTradeTransaction[ram:ApplicableHeaderTradeSettlement/...]`
+above every line in two XRechnung contexts, are kept per element for the
+invoice, if they use no variable and no function of the rules. Using a kept
+answer costs a step.
 
 The conditions of the last step of a rule context are evaluated for the element
 only, as for an XSLT pattern, and not for each ancestor that the step would also

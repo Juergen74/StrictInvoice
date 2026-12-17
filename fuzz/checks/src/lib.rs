@@ -150,8 +150,14 @@ pub fn xpath(data: &[u8]) {
         .collect();
     // Shared by all elements, like the rules of one invoice.
     let cache = Cache::new();
+    // The steps of all evaluations of this input. Each costs about 25 ns, so
+    // that one input stays well within the time limit of a campaign.
+    let spent = std::cell::Cell::new(0_u64);
     let elements = document.root().descendants_or_self();
     for node in elements.filter(|node| node.name().is_some()).take(50) {
+        if spent.get() > 20_000_000 {
+            break;
+        }
         let unlimited = Budget::new(u64::MAX);
         let plain = DynamicContext {
             node: Some(node),
@@ -176,7 +182,9 @@ pub fn xpath(data: &[u8]) {
                     cache,
                     ..plain
                 };
-                text(expression.evaluate(&context))
+                let result = text(expression.evaluate(&context));
+                spent.set(spent.get() + 2_000_000 - budget.remaining());
+                result
             };
             let without = run(None);
             let first = run(Some(&cache));
@@ -191,12 +199,25 @@ pub fn xpath(data: &[u8]) {
             }
         }
         if let Ok(selector) = &selector {
-            let budget = Budget::new(2_000_000);
-            let context = DynamicContext {
-                budget: &budget,
-                ..plain
+            // With a cache, which keeps the conditions of the steps above the
+            // last one for each element, the answer is the same.
+            let run = |cache| {
+                let budget = Budget::new(2_000_000);
+                let context = DynamicContext {
+                    budget: &budget,
+                    cache,
+                    ..plain
+                };
+                let result = format!("{:?}", selector.matches(&context));
+                spent.set(spent.get() + 2_000_000 - budget.remaining());
+                result
             };
-            let _ = selector.matches(&context);
+            let without = run(None);
+            let with = run(Some(&cache));
+            let limited = |text: &str| text.contains("LimitReached");
+            if !limited(&without) && !limited(&with) {
+                assert_eq!(without, with, "{source}");
+            }
         }
     }
 }
@@ -273,6 +294,60 @@ pub fn validate(data: &[u8]) {
     match validator.validate(data, profile) {
         Ok(report) => consistent(&report),
         Err(error) => panic!("{profile}: {error}"),
+    }
+}
+
+/// The KoSIT configuration with the CEN and XRechnung releases it names, from
+/// `STRICTINVOICE_KOSIT_CONFIGURATION`, `STRICTINVOICE_CEN_CII` and
+/// `STRICTINVOICE_XRECHNUNG_SCHEMATRON`. Loaded once.
+fn kosit_official() -> Option<&'static StrictInvoice> {
+    static VALIDATOR: OnceLock<Option<StrictInvoice>> = OnceLock::new();
+    VALIDATOR
+        .get_or_init(|| {
+            let path = |name| std::env::var_os(name);
+            let configuration = path("STRICTINVOICE_KOSIT_CONFIGURATION")?;
+            let cen = path("STRICTINVOICE_CEN_CII")?;
+            let xrechnung = path("STRICTINVOICE_XRECHNUNG_SCHEMATRON")?;
+            match StrictInvoice::load_kosit(configuration, cen, xrechnung) {
+                Ok(validator) => Some(validator),
+                Err(error) => panic!("the KoSIT configuration does not load: {error}"),
+            }
+        })
+        .as_ref()
+}
+
+/// Whether `kosit` can run here.
+pub fn has_kosit() -> bool {
+    kosit_official().is_some()
+}
+
+/// Validates any bytes with the KoSIT configuration: the scenario is chosen
+/// from the invoice, as KoSIT chooses it.
+///
+/// # Panics
+///
+/// Without the configuration, so that a campaign never runs without it.
+pub fn kosit(data: &[u8]) {
+    let Some(validator) = kosit_official() else {
+        panic!("STRICTINVOICE_KOSIT_CONFIGURATION is not set");
+    };
+    let report = match validator.validate_scenario(data) {
+        Ok(report) => report,
+        Err(error) => panic!("{error}"),
+    };
+    consistent(&report);
+    // `Valid` only with exactly one scenario that matched without an error
+    // or a doubt, and was chosen.
+    if report.status() == ValidationStatus::Valid {
+        let Some(selection) = report.scenario() else {
+            panic!("valid without a scenario");
+        };
+        assert_eq!(selection.matched().len(), 1);
+        assert!(selection.errors().is_empty() && selection.undecided().is_empty());
+        assert_eq!(
+            selection.selected(),
+            selection.matched().first().map(String::as_str)
+        );
     }
 }
 

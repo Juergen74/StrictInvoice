@@ -37,7 +37,8 @@ limits are based on measurements, and four targets were fuzzed (M10).
 | CII D16B schema (M13) | Implemented. The schema compiles and its results equal KoSIT's schema step |
 | Schematron for CEN and XRechnung (M14) | Implemented |
 | XPath additions and XSLT functions (M15) | Implemented. Both CII rule files compile without problems, every rule placement equals KoSIT, and the reached functions equal Saxon |
-| KoSIT scenarios (M16) | Implemented, awaiting review. A KoSIT configuration loads with the releases it names, and for all 84 invoices of the M12 baseline the scenario, the findings with both levels and the acceptance equal KoSIT or are a listed known difference |
+| KoSIT scenarios (M16) | Implemented. A KoSIT configuration loads with the releases it names, and for all 84 invoices of the M12 baseline the scenario, the findings with both levels and the acceptance equal KoSIT or are a listed known difference |
+| Comparison and hardening for XRechnung (M17) | Implemented, awaiting review. On 60 official CII invoices and 32,172 altered copies, scenario, every rule message and acceptance equal KoSIT, apart from listed dynamic errors and the number of schema findings after an element the schema does not allow there. Work is linear in the lines again, and the limits are unchanged |
 
 Status values: Implemented, Partial, Unsupported, Not yet implemented, Not
 applicable.
@@ -705,3 +706,56 @@ files in `STRICTINVOICE_KOSIT_CONFIGURATION`, `STRICTINVOICE_CEN_CII` and
 - KoSIT's report and its `acceptMatch` are not run; only the report's own
   acceptance is supported, and K6 is the evidence for what it gives.
 
+## M17 in detail
+
+| Part | What exists and was tested |
+|---|---|
+| Altered copies | `KositRun.java --altered` makes 32,172 copies of the 60 official CII invoices of K0 in memory, in the way of M9, and runs KoSIT on each. Every one of the four CII scenarios is selected by thousands of them, and 4,436 select none |
+| `kosit_end_to_end` | Validates every copy with `validate_scenario` and compares it with KoSIT as VALIDATION_REQUIREMENTS.md, section 9.2, describes: matches, scenario, XML and schema step, each Schematron message with both levels and its location, and acceptance. Fails on any difference that is not one of the listed known differences, and if the list of those or of the checks that never failed changes. Two unit tests check the pairing of Xerces's repeated messages and that a dynamic error hides nothing else |
+| Known differences | 29 checks with `XPTY0004`, where KoSIT stops the whole step and StrictInvoice has a gap for the one check, never `Valid`, and every other step equal. And the number of schema findings in the 888 copies where KoSIT reports `cvc-complex-type.2.4.a` or `.d`, exactly these two codes: there the outcome and the acceptance are compared, and the 111 copies with another number are listed with both numbers. In the other 1,437 copies with schema findings the number is equal. Unit tests show that other codes, codes that only look alike, and a disagreement in outcome or acceptance are not exempted |
+| Speed | Two parts of the XPath engine made the XRechnung work grow with the square of the lines, so that an invoice of some 9,000 lines within the node limit would have been `Incomplete` at the step limit: a kept sequence was copied each time it was used as a condition or counted (CII-DT-033), and the condition on the transaction above every line in two XRechnung contexts was evaluated again for each line. Both are fixed, with unit tests of the results with and without the cache and of the number of steps. ARCHITECTURE.md, section 10 |
+| Limits | Measured for XRechnung, and unchanged: no invoice within 1 million nodes needs more than about 360 million of the 500 million steps. ARCHITECTURE.md, section 10 |
+| Fuzzing | A fifth target, `kosit`, validates any input with the KoSIT configuration. The `xpath` target now also matches rule contexts with the cache. One timeout found and fixed: regular expressions are charged by the size of their automaton |
+| Unchanged | `end_to_end` of M9 for Factur-X and ZUGFeRD, `official_package`, `official_rules`, `official_kosit`, `kosit_baseline` and the Factur-X measurements of M10 give the same results as before the changes to the engine |
+
+Running `kosit_end_to_end` needs `STRICTINVOICE_KOSIT_VALIDATOR`,
+`STRICTINVOICE_KOSIT_CONFIGURATION`, `STRICTINVOICE_XRECHNUNG_TESTSUITE`,
+`STRICTINVOICE_CEN_CII`, `STRICTINVOICE_XRECHNUNG_SCHEMATRON`,
+`STRICTINVOICE_ZUGFERD_PACKAGE` and Java 17 or later; see
+`tools/oracle-compare/README.md`.
+
+### Fuzzing
+
+The campaign agreed in M10: one hour for each target, at most 10 seconds and
+4 GB for one input, AddressSanitizer, nightly 1.102.0 of 2026-12-16 and
+cargo-fuzz 0.13.2. The `kosit` corpus starts from the 49 CII invoices of the
+test suite and of CEN, and stays local.
+
+| Target | Inputs run | Crashes, timeouts, memory |
+|---|---|---|
+| `kosit` | 3.7 million | 0 |
+| `validate` | 2.7 million | 0 |
+| `xpath` | 0.87 million | 1 timeout |
+| `xpath`, after the fix | 0.72 million | 0 |
+
+The timeout was a regular expression known only at evaluation, `\d{829}` among
+other text, which took 35 ms to build and was charged a few hundred steps, so
+that the step limit did not bound the time. A pattern now has a weight, the
+size of its automaton, which sets its cost and is limited (ARCHITECTURE.md,
+section 10). The official patterns weigh at most 133 of the 20,000 allowed,
+and all comparisons are unchanged. `fuzz/regressions/xpath` holds a short
+hand-written input for the case, since the fuzzer's input carried pieces of
+the seeds; the fuzz check also bounds the steps of one input now.
+
+### Not covered
+
+- 84 of the 880 check IDs never failed in a copy where both completed; they
+  are listed in `kosit-coverage.tsv`. Many need an element in a place that the
+  schema refuses, or a dynamic error stops their step first.
+- The content of an element that the schema did not expect is not checked by
+  StrictInvoice, so the number of schema findings may differ from Xerces after
+  such an error; the outcome is the same.
+- A dynamic error where KoSIT has a result was not seen. The comparison fails
+  on it, rather than leave out the check, which could hide findings of that
+  check at other elements and an acceptance by KoSIT.
+- UBL is not supported. Whether it should be is a separate decision.

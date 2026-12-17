@@ -1,6 +1,6 @@
 //! Replays the saved inputs in fuzz/regressions on stable Rust. Each one once
-//! made a target fail. Validation inputs need the official package and are
-//! skipped without it.
+//! made a target fail. Validation inputs need the official package, or the
+//! KoSIT configuration, and are skipped without it.
 
 use std::fs;
 use std::path::Path;
@@ -10,11 +10,12 @@ type Check = fn(&[u8]);
 #[test]
 fn saved_inputs_pass() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../regressions");
-    let targets: [(&str, Check); 4] = [
+    let targets: [(&str, Check); 5] = [
         ("xml", checks::xml),
         ("xpath", checks::xpath),
         ("package", checks::package),
         ("validate", checks::validate),
+        ("kosit", checks::kosit),
     ];
     let mut replayed = 0;
     for (target, check) in targets {
@@ -27,6 +28,13 @@ fn saved_inputs_pass() {
         if target == "validate" && !inputs.is_empty() && !checks::has_package() {
             println!(
                 "SKIPPED {} validation inputs: STRICTINVOICE_ZUGFERD_PACKAGE is not set",
+                inputs.len()
+            );
+            continue;
+        }
+        if target == "kosit" && !inputs.is_empty() && !checks::has_kosit() {
+            println!(
+                "SKIPPED {} KoSIT inputs: STRICTINVOICE_KOSIT_CONFIGURATION is not set",
                 inputs.len()
             );
             continue;
