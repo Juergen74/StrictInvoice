@@ -51,8 +51,9 @@ pub struct KositComparison {
     pub coverage: String,
     /// Copies with schema findings whose number was compared exactly.
     pub schema_exact: usize,
-    /// Copies with one of the [`STRUCTURAL`] errors, where only the outcome
-    /// of the schema step is compared, not the number of its findings.
+    /// Copies with one of Xerces's two structural errors, `cvc-complex-type.2.4.a`
+    /// or `.2.4.d`, where only the outcome of the schema step is compared, not
+    /// the number of its findings.
     pub schema_exempted: usize,
     /// For each exempted copy whose numbers differ: its label, then the
     /// number of findings of StrictInvoice and of KoSIT. Shown, never judged.
