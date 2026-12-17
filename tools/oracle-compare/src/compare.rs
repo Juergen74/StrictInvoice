@@ -30,11 +30,16 @@ pub struct Comparison {
     pub outcomes: BTreeMap<(usize, String), usize>,
     /// Assertions and reports of each profile, and how many of them failed.
     pub assertions: Vec<(usize, usize)>,
-    /// How often Saxon has a result for an assertion where StrictInvoice has a
-    /// gap, which the standard allows. By profile and line in the rule file.
-    pub undecided: BTreeMap<(usize, usize), usize>,
-    /// The content of the recorded list: the assertions that never failed, with
-    /// the reason, and those that were undecided, with their number.
+    /// Where Saxon has a result and StrictInvoice a gap, which the standard
+    /// allows. As the lines of the recorded file of known differences.
+    pub known: BTreeSet<String>,
+    /// Invoices where Saxon stopped with an error, by profile. The outcome of
+    /// their assertions is not known.
+    pub stopped: Vec<usize>,
+    /// The content of the recorded list: for each assertion that never failed in
+    /// an invoice that both completed, the reason, and whether StrictInvoice
+    /// found it failing in an invoice where Saxon stopped. Then the number of
+    /// those invoices for each profile.
     pub coverage: String,
 }
 
@@ -49,6 +54,7 @@ impl Comparison {
             let outcomes = outcomes.collect::<Vec<_>>().join(", ");
             text += &format!("{name}: {outcomes}; {failed} of {all} assertions failed\n");
         }
+        text += &format!("{} known differences\n", self.known.len());
         text
     }
 }
@@ -83,7 +89,14 @@ pub fn compare_altered(setup: &Setup) -> Result<Comparison, String> {
         }
     }
 
-    let result = Mutex::new((Comparison::default(), vec![BTreeSet::new(); PROFILES.len()]));
+    let known = std::fs::read_to_string(crate::known_differences_path())
+        .map_err(|error| format!("cannot read the known differences: {error}"))?;
+    let comparison = Comparison {
+        stopped: vec![0; PROFILES.len()],
+        ..Comparison::default()
+    };
+    let lines = vec![BTreeSet::new(); PROFILES.len()];
+    let result = Mutex::new((comparison, lines.clone(), lines));
     let lock = || result.lock().unwrap_or_else(PoisonError::into_inner);
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let (send, receive) = sync_channel::<Job>(threads * 4);
@@ -112,8 +125,17 @@ pub fn compare_altered(setup: &Setup) -> Result<Comparison, String> {
                             if let Some(all) = result.1.get_mut(job.number) {
                                 all.extend(found.failed);
                             }
-                            for line in found.undecided {
-                                *result.0.undecided.entry((job.number, line)).or_default() += 1;
+                            let name = PROFILES.get(job.number).map_or("", |it| it.0);
+                            for gap in found.undecided {
+                                result.0.known.insert(format!("{name}\t{label}\t{gap}"));
+                            }
+                            if let Some(lines) = found.stopped {
+                                if let Some(all) = result.2.get_mut(job.number) {
+                                    all.extend(lines);
+                                }
+                                if let Some(count) = result.0.stopped.get_mut(job.number) {
+                                    *count += 1;
+                                }
                             }
                         }
                         Err(reason) => result.0.differences.push(format!("{label}: {reason}")),
@@ -161,19 +183,45 @@ pub fn compare_altered(setup: &Setup) -> Result<Comparison, String> {
         })
     })?;
 
-    let (mut comparison, failed) = result.into_inner().unwrap_or_else(PoisonError::into_inner);
+    let (mut comparison, failed, unconfirmed) =
+        result.into_inner().unwrap_or_else(PoisonError::into_inner);
+    // Exactly the recorded ones, no more and no fewer.
+    let known: BTreeSet<String> = known
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(str::to_owned)
+        .collect();
+    for line in comparison.known.difference(&known) {
+        comparison
+            .differences
+            .push(format!("an unknown difference: {line}"));
+    }
+    for line in known.difference(&comparison.known) {
+        comparison
+            .differences
+            .push(format!("a known difference is missing: {line}"));
+    }
     if examples != EXAMPLES || profiles.len() != PROFILES.len() {
         let profiles = profiles.len();
         return Err(format!("{examples} examples in {profiles} profiles"));
     }
-    for ((profile, failed), (name, _)) in profiles.iter().zip(&failed).zip(&PROFILES) {
+    let all = profiles
+        .iter()
+        .zip(&failed)
+        .zip(&unconfirmed)
+        .zip(&PROFILES);
+    for (((profile, failed), unconfirmed), (name, _)) in all {
         comparison
             .assertions
             .push((profile.assertions.len(), failed.len()));
         for (line, assertion) in &profile.assertions {
             if !failed.contains(line) {
                 let Assertion { id, reason } = assertion;
-                comparison.coverage += &format!("{name}\t{line}\t{id}\t{reason}\n");
+                let stopped = match unconfirmed.contains(line) {
+                    true => "failed-where-saxon-stopped",
+                    false => "-",
+                };
+                comparison.coverage += &format!("{name}\t{line}\t{id}\t{reason}\t{stopped}\n");
             } else if assertion.reason != "-" {
                 let reason = &assertion.reason;
                 let message = format!("{name} line {line} failed, but has the reason {reason}");
@@ -181,14 +229,8 @@ pub fn compare_altered(setup: &Setup) -> Result<Comparison, String> {
             }
         }
     }
-    for ((number, line), count) in &comparison.undecided {
-        let (Some(profile), Some((name, _))) = (profiles.get(*number), PROFILES.get(*number))
-        else {
-            continue;
-        };
-        let id = profile.assertions.get(line).map_or("-", |it| &it.id);
-        let text = format!("{name}\t{line}\t{id}\tundecided {count}\n");
-        comparison.coverage += &text;
+    for ((name, _), count) in PROFILES.iter().zip(&comparison.stopped) {
+        comparison.coverage += &format!("{name}\tsaxon-stopped\t{count}\n");
     }
     comparison.differences.sort();
     Ok(comparison)
@@ -203,8 +245,12 @@ fn is_example(line: &str) -> bool {
 #[derive(Default)]
 struct Outcome {
     failed: BTreeSet<usize>,
-    /// Saxon has a result, and StrictInvoice has a gap.
-    undecided: BTreeSet<usize>,
+    /// Saxon has a result, and StrictInvoice has a gap: line, ID, path and
+    /// error code of each.
+    undecided: Vec<String>,
+    /// Saxon stopped with an error. The assertions that StrictInvoice found
+    /// failing.
+    stopped: Option<BTreeSet<usize>>,
 }
 
 /// Makes the altered copy, validates it and compares the results.
@@ -244,7 +290,7 @@ fn validate(validator: &StrictInvoice, job: &Job, fields: &[&str]) -> Result<Out
         )?;
     }
     if let Some(code) = outcome.strip_prefix("error ") {
-        return error(&report, code);
+        return error(&report, code, &job.profile);
     }
     let (ok, failed) = (StageOutcome::Succeeded, StageOutcome::Failed);
     let skipped = StageOutcome::NotExecuted;
@@ -308,18 +354,16 @@ fn validate(validator: &StrictInvoice, job: &Job, fields: &[&str]) -> Result<Out
     same("errors", &errors, &own)?;
     let own = places(report.warnings(), Severity::Warning, profile, failed)?;
     same("warnings", &warnings, &own)?;
-    for place in &undecided {
-        let line = place.split(' ').next().unwrap_or_default();
-        result.undecided.insert(number(line)?);
-    }
+    result.undecided = undecided_gaps(&report, profile)?;
     Ok(result)
 }
 
 /// The assertions without a result, as line and path. If one operand of `and` is
 /// false and another one is an error, the standard allows both results.
 /// StrictInvoice goes from left to right, and Saxon chooses another order. So
-/// Saxon can have a result where StrictInvoice has a gap. Any other gap is a
-/// difference.
+/// Saxon can have a result where StrictInvoice has a gap. Any gap of another kind
+/// is a difference here, and each dynamic error must be one of the recorded
+/// known differences.
 fn undecided(report: &ValidationReport) -> Result<BTreeSet<String>, String> {
     let place = |gap: &Gap| match (gap.scope(), gap.reason()) {
         (GapScope::Check(check, location), GapReason::DynamicError(_)) => {
@@ -332,13 +376,46 @@ fn undecided(report: &ValidationReport) -> Result<BTreeSet<String>, String> {
     places.ok_or_else(|| format!("gaps {:?}", gaps(report)))
 }
 
-/// Saxon stops at an error, so there is nothing else to compare.
-fn error(report: &ValidationReport, code: &str) -> Result<Outcome, String> {
+/// Line, ID, path and error code of each of these gaps. Only those in the
+/// recorded file of known differences are accepted.
+fn undecided_gaps(report: &ValidationReport, profile: &Profile) -> Result<Vec<String>, String> {
+    let mut found = Vec::new();
+    for gap in report.gaps() {
+        if let (GapScope::Check(check, location), GapReason::DynamicError(error)) =
+            (gap.scope(), gap.reason())
+        {
+            let line = check
+                .source()
+                .ok_or("a check without a source")?
+                .position()
+                .line();
+            let id = profile
+                .assertions
+                .get(&line)
+                .map_or("-", |it| it.id.as_str());
+            let path = location.path().ok_or("a gap without a path")?;
+            found.push(format!("{line}\t{id}\t{path}\t{}", error.code()));
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// Saxon stops at an error, so there is nothing else to compare. Returns the
+/// assertions that StrictInvoice found failing, which Saxon cannot confirm.
+fn error(report: &ValidationReport, code: &str, profile: &Profile) -> Result<Outcome, String> {
     let mut reasons = report.gaps().iter().map(|gap| gap.reason());
     let has_error =
         reasons.any(|it| matches!(it, GapReason::DynamicError(it) if it.code() == code));
     if has_error && !report.is_complete() && report.status() != ValidationStatus::Valid {
-        return Ok(Outcome::default());
+        let mut lines = BTreeSet::new();
+        places(report.failures(), Severity::Error, profile, &mut lines)?;
+        places(report.warnings(), Severity::Warning, profile, &mut lines)?;
+        let stopped = Some(lines);
+        return Ok(Outcome {
+            stopped,
+            ..Outcome::default()
+        });
     }
     Err(format!(
         "official error {code}, StrictInvoice {:?}, gaps {:?}",

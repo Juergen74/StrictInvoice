@@ -167,6 +167,11 @@ pub fn coverage_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("baseline/coverage.tsv")
 }
 
+/// File with the differences that the XPath standard allows, written by hand.
+pub fn known_differences_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("baseline/known-differences.tsv")
+}
+
 /// Lines that differ, with `-` for the baseline and `+` for the new result.
 pub fn differences(baseline: &str, actual: &str) -> Vec<String> {
     let expected: Vec<&str> = baseline.lines().filter(|l| !l.starts_with('#')).collect();

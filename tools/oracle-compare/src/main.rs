@@ -67,15 +67,23 @@ fn coverage(setup: &Setup) -> Result<String, String> {
 }
 
 const COVERAGE_HEADER: &str = "\
-# Assertions and reports that no altered example makes fail, neither in the
-# official process nor in StrictInvoice.
+# Assertions and reports that did not fail in any example or altered copy for
+# which both the official process and StrictInvoice have a complete result. This
+# is what was observed, not proof that no invoice can make them fail.
 # Written by `oracle-compare coverage`. Only names, line numbers and rule IDs.
-# profile, line in the rule file, ID or -, reason why it can never fail:
+#
+# profile, line in the rule file, ID or -, reason, where Saxon stopped
+# reason why it can never fail:
 #   always-true: the test is true()
 #   schema: the schema already guarantees it, so the rules do not run otherwise
 #   -: not known to the tool
-# At the end of it: undecided, and how many invoices. The standard allows a result
-# or an error there. Saxon has a result, and StrictInvoice reports a gap.
+# where Saxon stopped:
+#   failed-where-saxon-stopped: StrictInvoice found it failing in an invoice where
+#     Saxon stopped with an error, so the official process does not confirm it
+#   -: not found failing there either
+#
+# At the end: for each profile, the invoices where Saxon stopped with an error.
+# They are not counted above. The outcome of their assertions is not known.
 ";
 
 const HEADER: &str = "\

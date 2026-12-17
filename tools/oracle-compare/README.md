@@ -26,12 +26,18 @@ does the check twice.
 
 `coverage` does the same comparison as `end_to_end`. It shows every difference, or
 writes `baseline/coverage.tsv` if all results are equal. This is the list of rules
-that no invoice made fail. `end_to_end` fails if the list changes. Both take about six
+that did not fail in any invoice for which both processes have a complete result.
+Invoices where Saxon stopped with an error are counted separately, because the
+outcome of their rules is not known.
+
+`baseline/known-differences.tsv` is written by hand. It names each gap that the
+XPath standard allows where Saxon has a result: invoice, rule, place and error
+code. Both commands fail if one of them is missing or another one is found. `end_to_end` fails if the list changes. Both take about six
 minutes.
 
 Without the first variable the tests print `SKIPPED`; with it, a missing Saxon or
 Java is a failure.
 
-The ZIP is read in memory, and altered copies are never written to disk. Both files
-in `baseline` hold names, hashes, counts, line numbers and rule IDs, never package
-content.
+The ZIP is read in memory, and altered copies are never written to disk. The files
+in `baseline` hold names, hashes, counts, line numbers, rule IDs, element paths
+and error codes, never package content.

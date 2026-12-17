@@ -428,17 +428,33 @@ each profile combine several changes and still fit the schema.
 - If Saxon stops with an error, StrictInvoice must have a gap with the same error
   code, and must not give `Valid`. The place of the error is not compared.
 
-One invoice differs, in three EXTENDED rules. A condition joins several parts with
-`and`, where one is an error and a later one is false. The XPath standard allows
-both results. Saxon chooses another order and finds an answer. StrictInvoice goes
-from left to right and reports a gap, so the result is not complete. The test
-accepts only this kind of difference. It must be a dynamic error, everything else
-must be equal, and the number is in the recorded list.
+One altered EXTENDED invoice differs, in three rules (BR-FXEXT-S-09b,
+BR-FXEXT-S08b, BR-FXEXT-S-08rev). A condition joins several parts with `and`. In a
+line with two tax entries, the exemption code occurs twice, which is an error, and
+the exemption reason once, with a value that makes the condition false. The XPath
+standard allows both results. Saxon chooses another order and finds an answer.
+StrictInvoice goes from left to right and reports a gap, so the result is not
+complete. The XPath engine was not changed.
 
-### Rules that no invoice made fail
+[known-differences.tsv](../tools/oracle-compare/baseline/known-differences.tsv),
+written by hand, names this invoice, each of the three rules with its line and ID,
+the place and the error code. The test accepts exactly these gaps. Any other gap,
+another place, rule or error code, and a recorded line that is no longer found
+make it fail. This was tried both ways. Everything else about the invoice must be
+equal, as for any other.
 
-[coverage.tsv](../tools/oracle-compare/baseline/coverage.tsv) names all 728. The
-test fails if the list changes.
+### Rules that did not fail
+
+[coverage.tsv](../tools/oracle-compare/baseline/coverage.tsv) names the 728 rules
+that did not fail in any invoice for which both processes have a complete result.
+This is what was observed, not proof that no invoice can make them fail. The test
+fails if the list changes.
+
+In 22 EXTENDED invoices, Saxon stopped with an error, so the outcome of their
+rules is not known. They are not counted, and the list records their number for
+each profile. StrictInvoice completed them with a gap for the error. One rule of
+the list, FX-SCH-A-000042, failed in StrictInvoice only in such invoices. The list
+marks it, because the official process does not confirm it.
 
 | Reason in the list | Rules | Meaning |
 |---|---|---|
@@ -469,7 +485,9 @@ Five faults were put into a copy of StrictInvoice, one at a time:
 
 It needs the official ZIP, Saxon-HE and Java, takes about six minutes on all cores,
 and prints SKIPPED without the ZIP, as in CI. For this, debug builds now use
-`opt-level = 1`. Their additional checks stay on.
+`opt-level = 1`. This is a workspace setting in `Cargo.toml`, so it applies to
+every crate and test, not only to the comparison. Debug assertions and overflow
+checks stay on.
 
 ### Not covered
 

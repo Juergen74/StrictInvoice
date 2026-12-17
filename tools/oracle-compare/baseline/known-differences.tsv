@@ -1,0 +1,13 @@
+# Differences between StrictInvoice and the official process that the XPath
+# standard allows. Written by hand. The tests `end_to_end` and `coverage` fail if
+# any line is missing, or if another one is found.
+#
+# The only kind: one operand of `and` is a dynamic error, and a later one is
+# false. Saxon chooses another order and has a result. StrictInvoice goes from
+# left to right and reports a gap, so its result is not complete. Everything else
+# about the invoice must be equal.
+#
+# profile, label of the invoice, line in the rule file, ID, place, error code
+EXTENDED	X01_01_600700800900_Dauermietrechnung_unbefristet_.xml element 45 ram:SpecifiedLineTradeSettlement plus two ApplicableTradeTax	441	BR-FXEXT-S-09b	/Q{urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100}CrossIndustryInvoice[1]/Q{urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100}SupplyChainTradeTransaction[1]/Q{urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100}ApplicableHeaderTradeSettlement[1]/Q{urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100}ApplicableTradeTax[1]	XPTY0004
+EXTENDED	X01_01_600700800900_Dauermietrechnung_unbefristet_.xml element 45 ram:SpecifiedLineTradeSettlement plus two ApplicableTradeTax	461	BR-FXEXT-S08b	/Q{urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100}CrossIndustryInvoice[1]/Q{urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100}SupplyChainTradeTransaction[1]/Q{urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100}ApplicableHeaderTradeSettlement[1]/Q{urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100}ApplicableTradeTax[1]	XPTY0004
+EXTENDED	X01_01_600700800900_Dauermietrechnung_unbefristet_.xml element 45 ram:SpecifiedLineTradeSettlement plus two ApplicableTradeTax	498	BR-FXEXT-S-08rev	/Q{urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100}CrossIndustryInvoice[1]/Q{urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100}SupplyChainTradeTransaction[1]/Q{urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100}ApplicableHeaderTradeSettlement[1]/Q{urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100}ApplicableTradeTax[1]	XPTY0004
