@@ -506,7 +506,7 @@ checks stay on.
 | Limits | Measured, and unchanged. ARCHITECTURE.md, section 10 |
 | API | `load_package_bytes_with_limits`, because loading from memory had no way to set limits |
 | Fuzzing | Four cargo-fuzz targets in `fuzz/`, outside the workspace, with a campaign script. Saved failing inputs are replayed on stable in CI |
-| Windows | A CI job runs the tests and the layer check on `windows-latest` |
+| Windows | A CI job runs the tests and the layer check on `windows-latest`. Its first run found one test that cannot work there: a file name with a backslash is a folder on Windows. That case now runs on other systems only |
 | README | What the crate does, the statuses, the limits, and how it was checked |
 
 ### Speed
