@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use strictinvoice_xml::{Document, Name, Node, NodeKind};
-use strictinvoice_xpath::{Budget, DynamicContext, EvaluationError, Value};
+use strictinvoice_xpath::{Budget, Cache, DynamicContext, EvaluationError, Value};
 
 use super::{Check, Rule, Schematron, Severity};
 
@@ -208,10 +208,12 @@ pub(super) fn run_within<'a>(
     });
     let lists = lists.collect();
     let budget = Budget::new(steps);
+    let cache = Cache::new();
 
     let mut runner = Runner {
         lists: &lists,
         budget: &budget,
+        cache: &cache,
         max_findings,
         outcome: Outcome {
             failures: Vec::new(),
@@ -252,6 +254,8 @@ pub(super) fn run_within<'a>(
 struct Runner<'a, 'r> {
     lists: &'r BTreeMap<String, Document<'r>>,
     budget: &'r Budget,
+    /// Parts of tests that are the same for every element of this invoice.
+    cache: &'r Cache<'r>,
     max_findings: usize,
     outcome: Outcome<'a>,
 }
@@ -345,6 +349,7 @@ impl<'a: 'r, 'r> Runner<'a, 'r> {
             variables,
             documents: self.lists,
             budget: self.budget,
+            cache: Some(self.cache),
         }
     }
 

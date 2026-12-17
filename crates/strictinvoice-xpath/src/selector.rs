@@ -117,7 +117,9 @@ impl Selector {
         // The document node comes first, and the node itself last.
         let mut way: Vec<_> = std::iter::successors(Some(node), Node::parent).collect();
         way.reverse();
-        context.budget.spend(way.len())?;
+        // Each step looks at each node on the way, twice.
+        let work = way.len().saturating_mul(2 * self.steps.len() + 1);
+        context.budget.spend(work)?;
         Ok(self.follow(&way, None)? && self.follow(&way, Some(context))?)
     }
 
@@ -132,16 +134,24 @@ impl Selector {
         if let Some(root) = reached.first_mut() {
             *root = true;
         }
-        for step in &self.steps {
+        let last = way.len().saturating_sub(1);
+        for (number, step) in self.steps.iter().enumerate() {
+            let is_last = number + 1 == self.steps.len();
             let mut next = vec![false; way.len()];
             let mut above = false;
-            for ((before, node), after) in reached
+            for (place, ((before, node), after)) in reached
                 .iter()
                 .zip(way.iter().skip(1))
                 .zip(next.iter_mut().skip(1))
+                .enumerate()
             {
                 above = *before || (above && step.descendant);
-                if !above || !accepts(&step.test, node, Axis::Child) {
+                // The last step must reach the end of the way, and nothing else
+                // counts. Its conditions are not evaluated anywhere else.
+                if !above || (is_last && place + 1 != last) {
+                    continue;
+                }
+                if !accepts(&step.test, node, Axis::Child) {
                     continue;
                 }
                 *after = match context {

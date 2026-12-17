@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use strictinvoice_xml::{Document, Limits};
 use strictinvoice_xpath::{
-    Budget, DynamicContext, EvaluationError, Expression, StaticContext, Value,
+    Budget, Cache, DynamicContext, EvaluationError, Expression, StaticContext, Value,
 };
 
 /// `c` selects two elements, `zz` nothing, `e` is empty.
@@ -27,7 +27,6 @@ fn evaluate_with<T>(
     };
     let document = parse(DOCUMENT);
     let documents = BTreeMap::from([("codes.xml".to_owned(), parse(CODES))]);
-    let budget = Budget::new(budget);
     let namespaces = BTreeMap::from([("p".to_owned(), "u".to_owned())]);
     let compile = |source: &str, variables: &[&str]| {
         let context = StaticContext {
@@ -39,22 +38,39 @@ fn evaluate_with<T>(
             Err(error) => panic!("{source}: {error}"),
         }
     };
+    let unlimited = Budget::new(u64::MAX);
     let context = DynamicContext {
         node: Some(document.root_element()),
         variables: &[],
         documents: &documents,
-        budget: &budget,
+        budget: &unlimited,
+        cache: None,
     };
     let variable = compile("c", &[]);
     let variables = match variable.evaluate(&context) {
         Ok(value) => [value],
         Err(error) => panic!("{error}"),
     };
-    let context = DynamicContext {
-        variables: &variables,
-        ..context
-    };
-    result(compile(source, &["x"]).evaluate(&context))
+    let expression = compile(source, &["x"]);
+    // Without a cache, and twice with one: the second time, the parts that do
+    // not depend on the context are taken from it. The results are the same.
+    let cache = Cache::new();
+    let results = [None, Some(&cache), Some(&cache)].map(|cache| {
+        let budget = Budget::new(budget);
+        let context = DynamicContext {
+            variables: &variables,
+            budget: &budget,
+            cache,
+            ..context
+        };
+        expression.evaluate(&context)
+    });
+    let [first, second, third] = &results;
+    let text = |result: &Result<Value<'_>, EvaluationError>| format!("{result:?}");
+    assert_eq!(text(first), text(second), "{source}");
+    assert_eq!(text(first), text(third), "{source}");
+    let [first, ..] = results;
+    result(first)
 }
 
 /// Types and values of the result, or the code of the error.
@@ -452,4 +468,59 @@ fn deep_expressions_are_evaluated() {
     assert_eq!(evaluate(&nested), "boolean false");
     let nested = "../r[".repeat(62) + "true()" + &"]".repeat(62);
     assert_eq!(evaluate(&nested), "r@0");
+}
+
+/// Parts that do not depend on the context item are kept in a cache, and
+/// comparisons with them use an index. `evaluate` checks that the results are
+/// the same with and without the cache. Errors and values that are not text
+/// are taken as without an index.
+#[test]
+fn kept_parts_and_indexes_give_the_same_results() {
+    check(&[
+        ("document('codes.xml')/codes/cl[@id = '1']", "cl@7"),
+        ("document('codes.xml')/codes/cl[@id = 1]", "cl@7"),
+        (
+            "document('codes.xml')/codes/cl[@id = (1, '2')]",
+            "cl@7, cl@39",
+        ),
+        ("document('codes.xml')/codes/cl[@id = $x]", ""),
+        // `2` is not a boolean.
+        ("document('codes.xml')/codes/cl[@id = true()]", "FORG0001"),
+        ("document('codes.xml')/codes/cl[@id = false()]", "FORG0001"),
+        ("document('codes.xml')/codes/cl[@id = 'zz']", ""),
+        (
+            "document('codes.xml')/codes/cl[@id = ('2', '1')]/v",
+            "v@18, v@26, v@50",
+        ),
+        ("document('codes.xml')/codes/cl[v = 'B'][@id = '2']", ""),
+        ("document('codes.xml')/codes/cl[v = 'B'][@id = '1']", "cl@7"),
+        (
+            "some $v in document('codes.xml')//v satisfies normalize-space($v) = 'B'",
+            "boolean true",
+        ),
+        (
+            "some $v in document('codes.xml')//v satisfies $v = 1",
+            "FORG0001",
+        ),
+        (
+            "some $v in document('codes.xml')//v satisfies number($v) = 1",
+            "boolean false",
+        ),
+        ("some $v in //h satisfies $v = n/@b", "boolean true"),
+        ("some $v in //h satisfies n/@a = $v", "boolean false"),
+        ("some $v in //zz satisfies $v = 1 div 0", "boolean false"),
+        ("some $v in //h satisfies $v = 1 div 0", "FOAR0001"),
+        ("some $v in //h satisfies 1 div 0 = $v", "FOAR0001"),
+        ("some $v in //h satisfies $v = (n/@b, 2)", "boolean true"),
+        ("count(//h) + count(//h)", "integer 8"),
+        ("//g[h = '3']", "g@145"),
+        ("//g[h = $x]", ""),
+        ("//g[h = (3, 1)]", "g@122, g@145"),
+        ("//g[h = '1'][h = '2']", "g@122"),
+        ("//g[h = '1'][h = '3']", ""),
+        ("(//g)[h = '3']", "g@145"),
+        ("(//h)[1] + (//t)[1]", "FORG0001"),
+        ("//g[h = 1 div 0]", "FOAR0001"),
+        ("//zz[h = 1 div 0]", ""),
+    ]);
 }

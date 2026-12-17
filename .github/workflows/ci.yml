@@ -43,6 +43,26 @@ jobs:
         run: cargo +${{ matrix.toolchain }} test --workspace --all-targets --locked
       - name: Layer check
         run: cargo +${{ matrix.toolchain }} run -p layer-check --locked
+      # The inputs that once made a fuzz target fail, on stable Rust. The fuzzing
+      # itself needs nightly and runs locally (fuzz/README.md).
+      - name: Fuzz regressions
+        run: cargo +${{ matrix.toolchain }} test --manifest-path fuzz/Cargo.toml -p checks --locked
+
+  # Paths, line endings and file names differ on Windows. Clippy and the
+  # format are the same as on Linux.
+  windows:
+    name: windows / stable
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test
+        run: cargo test --workspace --all-targets --locked
+      - name: Layer check
+        run: cargo run -p layer-check --locked
 
   deny:
     name: cargo-deny

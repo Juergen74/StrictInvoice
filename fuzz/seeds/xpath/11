@@ -1,0 +1,1 @@
+sum(//ram:LineTotalAmount) = //ram:TaxTotalAmount + 1

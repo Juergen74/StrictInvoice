@@ -18,7 +18,7 @@ repository.
 
 The crate `strictinvoice` loads a package and validates invoices. This is
 checked against the official process for all five profiles of ZUGFeRD 2.5.2. The
-limits are not yet tuned for hostile input (M10).
+limits are based on measurements, and four targets were fuzzed (M10).
 
 | Area | Status |
 |---|---|
@@ -30,8 +30,8 @@ limits are not yet tuned for hostile input (M10).
 | Schematron (M6) | Implemented |
 | Package loader (M7) | Implemented |
 | Public API with EN 16931 (M8) | Implemented |
-| All five profiles (M9) | Implemented, awaiting review |
-| Hardening (M10) | Not yet implemented |
+| All five profiles (M9) | Implemented |
+| Hardening (M10) | Implemented, awaiting review |
 | XRechnung (M11) | Not yet implemented |
 
 Status values: Implemented, Partial, Unsupported, Not yet implemented, Not
@@ -187,6 +187,7 @@ Release build on an x86-64 Mac, all rules of the profile, one thread:
 Some official rules visit all lines again for every line. **With the present
 limit, a very large EXTENDED invoice is therefore reported as incomplete.** Not
 evaluating the same path again would help, and belongs to hardening (M10).
+M10 did this; its section has the new times.
 
 ### Not covered
 
@@ -289,8 +290,8 @@ compared, for every rule, the firings, each failure and each gap.
 ### Not covered
 
 - The profile and stage gaps that depend on other stages, and reports (M8).
-- Limits for hostile rule files. The time for finding rules grows with rules
-  times elements, and is not part of the step limit (M10).
+- Limits for hostile rule files. Since M10, the work of finding rules is part
+  of the step limit.
 - Speed. It is that of M4.
 
 ## M7 in detail
@@ -389,6 +390,7 @@ and prints SKIPPED without the ZIP, as in CI.
 Release build on an x86-64 Mac: the official package loads and compiles in 0.2 s,
 and E05_01 is validated in 0.01 s. An invoice with 400,000 schema violations takes
 1.6 s. One made to be slow, with 150,000 notes, stops at the step limit after 33 s.
+M10 changed this: it is now valid after 2.2 s.
 
 ### Not covered
 
@@ -493,4 +495,87 @@ checks stay on.
 
 - The place of schema violations in this comparison. It was compared in M5.
 - `xsi:type`, which makes a report incomplete.
-- Hostile input, Windows and time limits (M10).
+- Hostile input, Windows and time limits. See M10.
+
+## M10 in detail
+
+| Part | What exists and was tested |
+|---|---|
+| Work done once | Parts of expressions that depend neither on the element nor on a variable are kept for the invoice. Comparisons with them use an index of the text, and fall back to the expression where the result could differ. ARCHITECTURE.md, section 10 |
+| Rule contexts | The conditions of the last step are evaluated for the element only, and the work of following the steps counts as steps |
+| Limits | Measured, and unchanged. ARCHITECTURE.md, section 10 |
+| API | `load_package_bytes_with_limits`, because loading from memory had no way to set limits |
+| Fuzzing | Four cargo-fuzz targets in `fuzz/`, outside the workspace, with a campaign script. Saved failing inputs are replayed on stable in CI |
+| Windows | A CI job runs the tests and the layer check on `windows-latest`. Its first run found one test that cannot work there: a file name with a backslash is a folder on Windows. That case now runs on other systems only |
+| README | What the crate does, the statuses, the limits, and how it was checked |
+
+### Speed
+
+Release build on an x86-64 Mac, one thread. Lines of an official example were
+repeated, as in M4.
+
+| Invoice | Before M10 | After |
+|---|---|---|
+| EXTENDED, 1,000 lines | 11.6 s, Incomplete at the step limit | 0.47 s |
+| EXTENDED, 5,000 lines | 12.2 s, Incomplete at the step limit | 2.7 s |
+| EN 16931, 5,000 lines | 12.2 s, Incomplete at the step limit | 1.4 s |
+| BASIC, 5,000 lines | 12.1 s, Incomplete at the step limit | 1.1 s |
+| EN 16931, 150,000 notes | 33 s, Incomplete at the step limit | 2.2 s |
+| EXTENDED, 13,000 lines, close to the node limit | | 7.2 s, 350 MB |
+
+Most of the gain came from three places, found by counting the steps of each
+check: code-list lookups for every line (FX-SCH-A-000613), rules that compare
+every line with all lines (BR-FXEXT-08 and BR-FXEXT-11), and the rule context
+`//*[not(*) and not(normalize-space())]`, whose condition was evaluated for each
+ancestor of every element. The work now grows linearly with the lines.
+
+### Tests in the repository
+
+- Every expression of the evaluation tests runs without a cache and twice with
+  one, and must give the same result. 29 more rows cover kept parts, indexes,
+  numbers and booleans compared with text, errors, and empty values.
+- Two tests show which parts are kept and indexed, and which are not.
+- A rule context whose condition fails on an ancestor still matches the element.
+- A deliberate fault, an index that compared numbers as text, made the new rows
+  fail.
+
+### Comparison with the official process
+
+The M4, M5, M6 and M8 tests with the official package, and the M9 comparison of
+the 57 examples and about 65,800 altered copies, give the same results as
+before, with the same three known differences.
+
+### Fuzzing
+
+`fuzz/README.md` describes the targets and how to run a campaign. The agreed
+campaign: one hour for each target, at most 10 seconds and 4 GB for one input,
+all four targets at once in their own processes, AddressSanitizer, nightly
+1.102.0 of 2026-12-16 and cargo-fuzz 0.13.2. The seed corpora come from the
+official package and stay local.
+
+| Target | Inputs run | Crashes, timeouts, memory |
+|---|---|---|
+| `xml` | 19.2 million | 0 |
+| `xpath` | 4.4 million | 0 |
+| `package` | 14.1 million | 0 |
+| `validate` | 3.9 million | 0 |
+
+The same deliberate index fault was not found by the `xpath` target in five
+minutes, because the official expressions did not compile without their
+variables and namespaces. The target now declares every variable an expression
+names, knows the namespaces of the rules, evaluates against a small invoice of
+its own, and has twelve seeds of its own, in `fuzz/seeds`. With them it finds
+the fault at once. A second hour of the improved
+target, on commit a5ff666, ran 2.1 million inputs, reached about a quarter more
+code (18,526 against 14,736 edges), and found nothing either.
+
+No input failed, so `fuzz/regressions` holds none yet. A campaign of one hour
+for each target is a bounded test, not a proof that there is no panic or hang.
+
+### Not covered
+
+- Inputs larger than the fuzzing limits: 1 MB for XML and packages, 256 KB for
+  invoices, 4 KB for expressions. Large invoices were measured instead.
+- The `validate` target with altered official rules. Rule files come from the
+  package that the caller chooses.
+- Windows is tested in CI only. It was not run on a Windows machine here.

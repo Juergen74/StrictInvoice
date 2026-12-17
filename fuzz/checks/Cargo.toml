@@ -1,0 +1,13 @@
+# What each fuzz target checks. It builds on stable, so that CI can replay the
+# saved inputs in fuzz/regressions without nightly.
+[package]
+name = "checks"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+strictinvoice = { path = "../../crates/strictinvoice" }
+strictinvoice-xml = { path = "../../crates/strictinvoice-xml" }
+strictinvoice-xpath = { path = "../../crates/strictinvoice-xpath" }

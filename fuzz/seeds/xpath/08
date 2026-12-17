@@ -1,0 +1,1 @@
+count(//ram:ApplicableTradeTax[ram:CategoryCode = 'S']) = count(ram:ApplicableTradeTax)

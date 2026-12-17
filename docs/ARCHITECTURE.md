@@ -384,7 +384,7 @@ The inspected ZIP has SHA-256
 
 ## 10. Limits
 
-| Limit | Start value |
+| Limit | Value |
 |---|---|
 | ZIP size; total expanded size | 100 MB; 500 MB |
 | ZIP entries; path depth; path length | 5,000; 16; 1,000 bytes |
@@ -398,9 +398,44 @@ The inspected ZIP has SHA-256
 One sequence holds at most 2 million items, and one number at most about 2,000
 digits. An evaluation step is about one node, one item or one byte of text.
 
-These are assumptions to be tuned by measurement. A load limit is a loading
-error. The limits on entries, paths and sizes hold for a folder too. A limit
-reached during validation is a gap.
+A load limit is a loading error. The limits on entries, paths and sizes hold for
+a folder too. A limit reached during validation is a gap.
+
+### Measurements behind the limits
+
+Measured in M10, release build on an x86-64 Mac, one thread, with official
+examples whose lines were repeated:
+
+| Invoice | Size | Time | Steps | Memory |
+|---|---|---|---|---|
+| EXTENDED, 13,000 lines, close to 1 million nodes | 20 MB | 7.2 s | 295 million | 350 MB |
+| EN 16931, 15,000 lines | 20 MB | 4.4 s | 156 million | 324 MB |
+| BASIC WL, 50,000 tax lines | 15 MB | 4.6 s | 161 million | 340 MB |
+| EN 16931, 150,000 notes | 20 MB | 2.2 s | 58 million | 298 MB |
+
+Memory includes the loaded package, about 80 MB. With the official rules the work
+grows linearly with the lines, about 22,700 steps for each EXTENDED line, so the
+node limit is reached before the step limit: no invoice of the official
+profiles within 1 million nodes needs more than about 300 million steps. The step
+limit of 500 million leaves room above that, and bounds the time for any other
+invoice to roughly 12 seconds on this machine, at about 25 ns for each step.
+These limits therefore stay as they were.
+
+### Work done once
+
+Within one invoice, a part of an expression that depends neither on the
+context element nor on a variable, such as `//ram:IncludedSupplyChainTradeLineItem`
+or the list of a code list, is evaluated once and kept, also across rules with
+the same expression. A filter of such a part by a comparison with a value from
+outside, such as a code-list lookup, and `some $v in part satisfies key = value`
+use an index of the text. Where text and the comparison could differ, because a
+value is a number or a key has an error, the expression is evaluated without the
+index. Kept parts and indexes count against the limit of 2 million items, and
+using a kept part costs a step.
+
+The conditions of the last step of a rule context are evaluated for the element
+only, as for an XSLT pattern, and not for each ancestor that the step would also
+accept. The work of following the steps of a rule context counts as steps.
 
 ### Reading XML
 

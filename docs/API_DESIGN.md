@@ -99,6 +99,7 @@ impl StrictInvoice {
     pub fn load_package(path: impl AsRef<Path>) -> Result<Self, LoadError>;
     pub fn load_package_bytes(zip: &[u8]) -> Result<Self, LoadError>;
     pub fn load_package_with_limits(path: impl AsRef<Path>, limits: Limits) -> Result<Self, LoadError>;
+    pub fn load_package_bytes_with_limits(zip: &[u8], limits: Limits) -> Result<Self, LoadError>;
     pub fn package(&self) -> &PackageProvenance;
 }
 ```

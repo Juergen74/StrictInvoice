@@ -533,6 +533,7 @@ pub(super) fn list_values(
         variables: &[],
         documents,
         budget,
+        cache: None,
     };
     let result = list.evaluate(&context).map_err(ListError::Evaluation)?;
     let nodes = result.nodes().ok_or(ListError::NotNodes)?;

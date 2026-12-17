@@ -30,6 +30,30 @@ pub(crate) enum Expr {
     /// A value with predicates, which count over the whole value.
     Filter(Box<Expr>, Vec<Predicate>),
     Path(Start, Vec<Step>),
+    /// Only in plans: gives the same result for every context item of one
+    /// document, and is evaluated once for each. The text is the expression,
+    /// so that equal parts of different expressions are evaluated once.
+    Shared(Box<Expr>, Box<str>),
+    /// Only in plans: a shared value with one condition `path = other`, where
+    /// `other` needs no context item. True if the path is on the left. The
+    /// text names the index.
+    Lookup(Box<Expr>, Box<Expr>, bool, Box<str>),
+    /// Only in plans.
+    SomeEqual(Box<SomeEqual>),
+}
+
+/// `some $v in values satisfies key = other`, where the values are shared, the
+/// key needs only the variable and the other side does not need it. The
+/// fallback is the same expression without an index.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SomeEqual {
+    pub(crate) values: Expr,
+    pub(crate) variable: usize,
+    pub(crate) key: Expr,
+    pub(crate) other: Expr,
+    pub(crate) fallback: Expr,
+    /// Names the index.
+    pub(crate) text: Box<str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,7 +183,12 @@ impl Expr {
                 values.iter().for_each(|value| value.visit(found));
                 body.visit(found);
             }
-            Self::CastAsBoolean(value) => value.visit(found),
+            Self::CastAsBoolean(value) | Self::Shared(value, _) => value.visit(found),
+            Self::Lookup(value, condition, ..) => {
+                value.visit(found);
+                condition.visit(found);
+            }
+            Self::SomeEqual(some) => some.fallback.visit(found),
             Self::Filter(value, predicates) => {
                 value.visit(found);
                 visit_predicates(predicates, found);
@@ -185,7 +214,8 @@ impl Expr {
             | Self::General(..)
             | Self::Value(..)
             | Self::CastAsBoolean(_)
-            | Self::Bind(Binder::Some | Binder::Every, ..) => Kind::OtherAtomic,
+            | Self::Bind(Binder::Some | Binder::Every, ..)
+            | Self::SomeEqual(_) => Kind::OtherAtomic,
             // The variables of `for` are no longer in scope here.
             Self::ContextItem | Self::Bind(Binder::For, ..) => Kind::Unknown,
             Self::Variable(number) => scope.get(*number).map_or(Kind::Unknown, |(_, kind)| *kind),
@@ -200,7 +230,9 @@ impl Expr {
                 }
             }
             Self::Call(function, _) => function.kind(),
-            Self::Filter(value, _) => value.kind(scope),
+            Self::Filter(value, _) | Self::Shared(value, _) | Self::Lookup(value, ..) => {
+                value.kind(scope)
+            }
             Self::Path(_, steps) => match steps.last() {
                 Some(Step::Expr(expr)) => expr.kind(scope),
                 _ => Kind::Nodes,
@@ -329,6 +361,9 @@ impl fmt::Display for Expr {
                 write!(f, " {end} {body})")
             }
             Self::CastAsBoolean(value) => write!(f, "({value} cast as xs:boolean)"),
+            Self::Shared(value, _) => write!(f, "shared({value})"),
+            Self::Lookup(value, condition, ..) => write!(f, "lookup({value}[{condition}])"),
+            Self::SomeEqual(some) => write!(f, "indexed{}", some.fallback),
             Self::Call(function, arguments) => {
                 write!(f, "{}(", function.name())?;
                 for (index, argument) in arguments.iter().enumerate() {

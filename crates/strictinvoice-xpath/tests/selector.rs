@@ -36,6 +36,9 @@ const ACCEPTED: &[&str] = &[
     "//b[not(@k) and ancestor::a]",
     "//r[a]/a[b=5]/b",
     "//b[some $x in (1, 2) satisfies . = $x]",
+    "//*[not(*)]",
+    "//*[b = 2]",
+    "//a/*[b]",
 ];
 
 fn compile<T, E>(
@@ -85,6 +88,7 @@ fn selects_the_same_elements_as_the_path() {
             variables: &[],
             documents: &documents,
             budget: &budget,
+            cache: None,
         };
         let expected = path.evaluate(&at(root)).ok().and_then(|it| it.nodes());
         let elements = root.descendants_or_self();
@@ -101,6 +105,34 @@ fn selects_the_same_elements_as_the_path() {
         assert_eq!(Some(found), expected, "{source}");
     }
     assert!(selected > 50);
+}
+
+/// The conditions of the last step are evaluated only for the element itself,
+/// and not for each ancestor that the step would also accept.
+#[test]
+fn last_conditions_are_only_evaluated_for_the_element() {
+    let document = parse(DOCUMENT);
+    let documents = BTreeMap::new();
+    let budget = Budget::new(1_000);
+    // The `b` with the text 5. Its ancestors have the same text, except the root.
+    let five = document.root().descendants_or_self().find(|node| {
+        node.name().is_some_and(|name| name.local == "b") && node.string_value() == "5"
+    });
+    let Some(five) = five else {
+        panic!("no element with the text 5");
+    };
+    let context = DynamicContext {
+        node: Some(five),
+        variables: &[],
+        documents: &documents,
+        budget: &budget,
+        cache: None,
+    };
+    // For the root, the condition is an error.
+    assert_eq!(
+        selector("//*[. = '5' or 1 div 0]").matches(&context),
+        Ok(true)
+    );
 }
 
 #[test]
@@ -120,6 +152,7 @@ fn never_matches_other_nodes() {
             variables: &[],
             documents: &documents,
             budget: &budget,
+            cache: None,
         };
         assert_eq!(any.matches(&context), Ok(false));
     }
@@ -188,6 +221,7 @@ fn evaluates_conditions_only_where_the_names_fit() {
                 variables: &[],
                 documents: &documents,
                 budget: &budget,
+                cache: None,
             });
             result.map_err(|error| match error {
                 EvaluationError::Dynamic { code, .. } => code,
@@ -206,6 +240,7 @@ fn stops_when_the_budget_is_spent() {
         variables: &[],
         documents: &BTreeMap::new(),
         budget: &Budget::new(1),
+        cache: None,
     };
     let result = selector("/r").matches(&context);
     assert_eq!(

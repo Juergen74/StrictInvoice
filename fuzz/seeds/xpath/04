@@ -1,0 +1,1 @@
+string-length($v) = 0 or document('codes.xml')/codedb/cl[@id = 8]/enumeration[@value = $v]
