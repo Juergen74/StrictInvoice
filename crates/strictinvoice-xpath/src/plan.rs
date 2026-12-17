@@ -79,11 +79,20 @@ fn needs(expr: &Expr) -> Needs {
             needs.variables.retain(|variable| !bound.contains(variable));
         }
         Expr::CastAsBoolean(value) => needs = self::needs(value),
+        Expr::If(condition, then, otherwise) => {
+            needs = self::needs(condition);
+            needs.join(self::needs(then));
+            needs.join(self::needs(otherwise));
+        }
         Expr::Call(function, arguments) => {
-            // Without an argument, it reads the context item.
+            // Without an argument, it reads the context item. A function of
+            // the rules reads global variables, which this plan cannot see.
             needs.focus = matches!(
                 (function, arguments.as_slice()),
-                (Function::NormalizeSpace, [])
+                (
+                    Function::NormalizeSpace | Function::Name | Function::String,
+                    []
+                ) | (Function::User(_), _)
             );
             arguments
                 .iter()
@@ -119,7 +128,7 @@ fn needs(expr: &Expr) -> Needs {
 fn predicate_needs(predicates: &[Predicate]) -> Needs {
     let mut needs = Needs::default();
     for predicate in predicates {
-        if let Predicate::Condition(condition) = predicate {
+        if let Predicate::Condition(condition) | Predicate::Value(condition) = predicate {
             needs.join(self::needs(condition).variables_only());
         }
     }
@@ -179,6 +188,11 @@ fn rewrite(expr: &Expr) -> Expr {
             some_equal(expr, planned)
         }
         Expr::CastAsBoolean(value) => Expr::CastAsBoolean(Box::new(part(value, &whole))),
+        Expr::If(condition, then, otherwise) => Expr::If(
+            Box::new(part(condition, &whole)),
+            Box::new(part(then, &whole)),
+            Box::new(part(otherwise, &whole)),
+        ),
         Expr::Call(function, arguments) => Expr::Call(function.clone(), parts(arguments)),
         Expr::Filter(value, predicates) => {
             let planned = part(value, &whole);
@@ -193,7 +207,9 @@ fn conditions(predicates: &[Predicate]) -> Vec<Predicate> {
     let each = Needs::focus();
     let condition = |predicate: &Predicate| match predicate {
         Predicate::Position(position) => Predicate::Position(*position),
+        Predicate::Last => Predicate::Last,
         Predicate::Condition(condition) => Predicate::Condition(part(condition, &each)),
+        Predicate::Value(value) => Predicate::Value(part(value, &each)),
     };
     predicates.iter().map(condition).collect()
 }
@@ -370,6 +386,7 @@ mod tests {
         let context = StaticContext {
             namespaces: &BTreeMap::new(),
             variables: &["x"],
+            functions: None,
         };
         match Expression::compile(source, &context) {
             Ok(expression) => expression.plan.to_string(),

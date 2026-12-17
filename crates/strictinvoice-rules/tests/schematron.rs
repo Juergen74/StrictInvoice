@@ -456,6 +456,76 @@ fn stopped_at_least_once(placements: &[PlacementCount], gaps: &usize) {
     assert!(placements.iter().any(|it| it.not_reached > 0) || *gaps > 0);
 }
 
+/// Functions as XSLT writes them, in the namespace `urn:f`.
+fn functions(list: &str) -> String {
+    let declared = list.replace(
+        "<function ",
+        "<function xmlns='http://www.w3.org/1999/XSL/Transform' \
+         xmlns:xs='http://www.w3.org/2001/XMLSchema' ",
+    );
+    format!("<ns prefix='f' uri='urn:f'/>{declared}")
+}
+
+#[test]
+fn functions_reached_through_functions_or_variables_are_compiled() {
+    let content = functions(
+        "<function name='f:legs' as='xs:boolean'><param name='a' as='xs:string'/>
+            <sequence select='f:number($a) ge $least'/></function>
+         <function name='f:number'><param name='a'/>
+            <variable name='n' select='number($a)'/><sequence select='$n'/></function>
+         <function name='f:plus' as='xs:integer'><param name='x' as='xs:integer'/>
+            <choose><when test='$x lt 0'><sequence select='0'/></when>
+            <otherwise><sequence select='$x + 1'/></otherwise></choose></function>
+         <function name='f:unused' as='xs:date'><param name='x'/>
+            <message>never compiled</message><sequence select='$x to 3'/></function>
+         <let name='least' value='f:plus(1)'/>
+         <pattern><rule context='//z:Animal'>
+            <assert id='legs' test='f:legs(@legs)'/></rule></pattern>",
+    );
+    let schematron = rules(&content);
+    assert_eq!(schematron.unused_functions(), ["f:unused#1"]);
+    assert_eq!(failures(&schematron), ["legs Snake"]);
+}
+
+#[test]
+fn a_reached_function_that_is_not_supported_leaves_its_checks_open() {
+    for (body, construct) in [
+        ("<message>no</message>", "xsl:message in xsl:function"),
+        (
+            "<sequence select='1 to 3'/>",
+            "operator to, in select of xsl:sequence at byte 2,",
+        ),
+    ] {
+        let content = functions(&format!(
+            "<function name='f:bad'><param name='x'/>{body}</function>
+             <function name='f:outer'><param name='x'/>
+                <sequence select='f:bad($x)'/></function>
+             <let name='late' value='f:outer(1)'/>
+             <pattern><rule context='/z:Zoo'>
+                <assert id='direct' test='f:outer(1)'/>
+                <assert id='through-variable' test='$late'/>
+                <assert id='other' test='false()'/></rule></pattern>"
+        ));
+        let schematron = compile(&content);
+        let found = schematron.problems();
+        let expected = ProblemKind::Unsupported(construct.into());
+        assert!(
+            found
+                .iter()
+                .any(|it| it.kind == expected && it.position.is_some()),
+            "{found:?}"
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(schematron.unused_functions().is_empty());
+        run(&schematron, ZOO, STEPS, |outcome| {
+            assert!(!outcome.is_valid() && !outcome.is_complete());
+            let failed = outcome.failures.iter().map(|it| it.check.id.as_str());
+            assert_eq!(failed.collect::<Vec<_>>(), ["other"]);
+            assert_eq!(outcome.check_gaps.len(), 2);
+        });
+    }
+}
+
 #[test]
 fn names_everything_that_is_not_supported() {
     let rule = "<rule context='/z:Zoo'><assert test='true()'/></rule>";

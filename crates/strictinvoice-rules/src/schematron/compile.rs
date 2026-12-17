@@ -4,10 +4,11 @@ use std::fmt;
 
 use strictinvoice_xml::{Document, Limits, Node, NodeKind, Position};
 use strictinvoice_xpath::{
-    Budget, CompileError, CompileErrorKind, DynamicContext, EvaluationError, Expression, Selector,
-    StaticContext,
+    Budget, CompileError, CompileErrorKind, DynamicContext, EvaluationError, Expression, Functions,
+    Selector, StaticContext,
 };
 
+use super::xslt::{self, Written};
 use super::{
     Check, Deviation, GapReason, Global, Local, Part, Rule, Schematron, Severity, Skipped,
     SourceCount,
@@ -123,8 +124,13 @@ pub(super) fn compile_within(
         deviations: Vec::new(),
         skipped: Tally::default(),
         params: BTreeMap::new(),
+        functions: Functions::default(),
+        written: Vec::new(),
+        failed: BTreeSet::new(),
+        unused_functions: Vec::new(),
     };
     compiler.schema(name, &root);
+    compiler.link();
     let guidelines = compiler.guidelines(guideline_steps);
     let order = compiler.order();
     let lists = compiler.lists.into_iter();
@@ -138,6 +144,8 @@ pub(super) fn compile_within(
         patterns: compiler.patterns,
         globals: compiler.globals,
         order,
+        functions: compiler.functions,
+        unused_functions: compiler.unused_functions,
         deviations: compiler.deviations,
         problems: compiler.problems,
     };
@@ -511,6 +519,14 @@ struct Compiler<'d, 'a: 'd> {
     skipped: Tally,
     /// The parameters of each instance, read once, by file and byte offset.
     params: BTreeMap<(String, usize), Params>,
+    /// All `xsl:function`s are declared; only those that a rule can reach
+    /// are compiled.
+    functions: Functions,
+    /// Each function as written, with its file, until it is compiled.
+    written: Vec<Option<(String, Written)>>,
+    /// The functions that have a problem.
+    failed: BTreeSet<usize>,
+    unused_functions: Vec<String>,
 }
 
 /// The parameters of an instance of an abstract pattern.
@@ -614,6 +630,8 @@ impl<'d, 'a: 'd> Compiler<'d, 'a> {
                 }
                 Some("pattern") => this.pattern(node),
                 Some("phase") => phases.push((file.clone(), *node)),
+                // Declared with the global variables.
+                None if xslt::is_xsl(node, "function") => {}
                 _ => this.unsupported(node),
             });
         }
@@ -688,6 +706,7 @@ impl<'d, 'a: 'd> Compiler<'d, 'a> {
         }
         let names: Vec<String> = self.global_names.clone();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        self.declare_functions(children, &names);
         for found in declared {
             let value = self.within(&found.file, |this| {
                 let Some(source) = &found.value else {
@@ -708,6 +727,157 @@ impl<'d, 'a: 'd> Compiler<'d, 'a> {
                 position: found.position,
             });
         }
+    }
+
+    /// Declares every `xsl:function`, so that any expression can call it.
+    /// Their bodies see the global variables.
+    fn declare_functions(&mut self, children: &[(String, Node<'d, 'd>)], globals: &[&str]) {
+        self.functions = Functions::new(globals);
+        for (file, node) in children {
+            if !xslt::is_xsl(node, "function") {
+                continue;
+            }
+            let written = match xslt::read(node, &self.namespaces) {
+                Ok(written) => written,
+                Err(kind) => {
+                    self.within(file, |this| this.report(node, kind));
+                    continue;
+                }
+            };
+            let declared = self.functions.declare(
+                written.namespace.as_deref(),
+                &written.local,
+                written.types.clone(),
+                written.result,
+            );
+            match declared {
+                Some(_) => self.written.push(Some((file.clone(), written))),
+                None => {
+                    let message = format!(
+                        "the function {}#{} is declared twice",
+                        written.qname,
+                        written.params.len()
+                    );
+                    self.within(file, |this| {
+                        this.report(node, ProblemKind::Invalid(message))
+                    });
+                }
+            }
+        }
+    }
+
+    /// Compiles the functions that a rule can reach, directly or through
+    /// other functions or variables, and records the others. Afterwards each
+    /// expression knows the global variables that its functions refer to, and
+    /// one that reaches a function with a problem has no answer.
+    fn link(&mut self) {
+        let mut queue: Vec<usize> = Vec::new();
+        for global in &self.globals {
+            queue.extend(global.value.iter().flat_map(Expression::functions));
+        }
+        for rule in &self.rules {
+            queue.extend(rule.selector.iter().flat_map(Selector::functions));
+            queue.extend(rule.variables.iter().flat_map(|it| it.value.functions()));
+            for check in &rule.checks {
+                queue.extend(check_functions(check));
+            }
+        }
+        let mut reached = BTreeSet::new();
+        while let Some(index) = queue.pop() {
+            if reached.insert(index) {
+                self.define(index);
+                queue.extend(self.functions.references(index).0);
+            }
+        }
+        for (index, written) in self.written.iter().enumerate() {
+            if let Some((_, written)) = written.as_ref().filter(|_| !reached.contains(&index)) {
+                let name = format!("{}#{}", written.qname, written.params.len());
+                self.unused_functions.push(name);
+            }
+        }
+
+        let mut globals = std::mem::take(&mut self.globals);
+        for global in &mut globals {
+            let direct = global
+                .value
+                .iter()
+                .flat_map(Expression::functions)
+                .collect();
+            let (failed, used) = self.reach(direct);
+            global.references.extend(used);
+            if failed {
+                global.value = Err(GapReason::Unsupported);
+            }
+        }
+        self.globals = globals;
+        let mut rules = std::mem::take(&mut self.rules);
+        for rule in &mut rules {
+            let direct = rule.selector.iter().flat_map(Selector::functions).collect();
+            let (failed, used) = self.reach(direct);
+            rule.selector_globals.extend(used);
+            if failed {
+                rule.selector = None;
+            }
+            let mut broken = false;
+            for local in &mut rule.variables {
+                let (failed, used) = self.reach(local.value.functions());
+                local.globals.extend(used);
+                broken |= failed;
+            }
+            for check in &mut rule.checks {
+                let (failed, used) = self.reach(check_functions(check));
+                check.globals.extend(used);
+                if failed || broken {
+                    check.expression = Err(GapReason::Unsupported);
+                }
+            }
+        }
+        self.rules = rules;
+    }
+
+    /// Compiles the body of a function, once. A problem in it is reported,
+    /// and the function is marked.
+    fn define(&mut self, index: usize) {
+        let Some((file, written)) = self.written.get_mut(index).and_then(Option::take) else {
+            return;
+        };
+        self.within(&file, |this| {
+            if !written.problems.is_empty() {
+                for (position, kind) in written.problems {
+                    this.report_at(position, kind);
+                }
+                this.failed.insert(index);
+                return;
+            }
+            let params: Vec<&str> = written.params.iter().map(String::as_str).collect();
+            let defined = this
+                .functions
+                .define(index, &params, &written.body, &this.namespaces);
+            if let Err((tag, error)) = defined {
+                let place = written.places.get(tag).copied();
+                let (position, element, name) =
+                    place.unwrap_or((written.position, "xsl:function", "body"));
+                // Reported there.
+                let _ = this.compiled_at::<()>(position, name, element, Err(error));
+                this.failed.insert(index);
+            }
+        });
+    }
+
+    /// Whether any function reached from these has a problem, and the global
+    /// variables that they refer to.
+    fn reach(&self, direct: BTreeSet<usize>) -> (bool, BTreeSet<usize>) {
+        let mut seen = BTreeSet::new();
+        let mut globals = BTreeSet::new();
+        let mut queue: Vec<usize> = direct.into_iter().collect();
+        while let Some(index) = queue.pop() {
+            if seen.insert(index) {
+                let (calls, used) = self.functions.references(index);
+                globals.extend(used);
+                queue.extend(calls);
+            }
+        }
+        (seen.iter().any(|it| self.failed.contains(it)), globals)
     }
 
     /// A `let` with its value as written, after the parameters of an abstract
@@ -1189,6 +1359,7 @@ impl<'d, 'a: 'd> Compiler<'d, 'a> {
         StaticContext {
             namespaces: &self.namespaces,
             variables,
+            functions: Some(&self.functions),
         }
     }
 
@@ -1374,6 +1545,7 @@ pub(super) fn list_values(
         documents,
         budget,
         cache: None,
+        functions: None,
     };
     let result = list.evaluate(&context).map_err(ListError::Evaluation)?;
     let nodes = result.nodes().ok_or(ListError::NotNodes)?;
@@ -1424,6 +1596,21 @@ fn static_text(parts: &[Part]) -> String {
         _ => None,
     });
     texts.collect()
+}
+
+/// The functions that the test and the text of a check call.
+fn check_functions(check: &Check) -> BTreeSet<usize> {
+    let mut functions: BTreeSet<usize> = check
+        .expression
+        .iter()
+        .flat_map(Expression::functions)
+        .collect();
+    for part in &check.parts {
+        if let Part::Value(found) | Part::NameOf(found) = part {
+            functions.extend(found.functions());
+        }
+    }
+    functions
 }
 
 fn names_of(names: &[String]) -> Vec<&str> {

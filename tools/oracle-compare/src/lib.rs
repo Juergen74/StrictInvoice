@@ -21,9 +21,15 @@ pub const SAXON_VARIABLE: &str = "STRICTINVOICE_SAXON_DIR";
 pub const JAVA_VARIABLE: &str = "STRICTINVOICE_JAVA";
 
 mod compare;
+mod expressions;
+mod functions;
 mod kosit;
 
 pub use compare::{Comparison, compare_altered};
+pub use functions::{
+    CASES, Case, EXPRESSIONS, FunctionSetup, SCHEMATRON_VARIABLE, cases, cases_document,
+    functions_baseline_path,
+};
 pub use kosit::{
     CEN_VARIABLE, CONFIGURATION_VARIABLE, GROUPS, KositSetup, TESTSUITE_INVOICES,
     TESTSUITE_VARIABLE, VALIDATOR_VARIABLE, kosit_baseline_path, kosit_fired_path, kosit_problems,

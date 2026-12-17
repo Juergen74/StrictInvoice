@@ -39,6 +39,19 @@ const ACCEPTED: &[&str] = &[
     "//*[not(*)]",
     "//*[b = 2]",
     "//a/*[b]",
+    "//p:*",
+    "/r/p:*/b",
+    "//*[name() = 'p:a']",
+    "//*[ends-with(name(), 'a')]/b",
+    "//b[1]",
+    "//a/b[2]",
+    "//*[1]",
+    "//b[. > 1][1]",
+    "//a/b[(2, 1)[2]]",
+    "//*[(2, 1)[1]]",
+    "//a[(b, 1)[1]]",
+    "//*[b][1]/b",
+    "//b[@k][(1, 2)[2] - 1]",
 ];
 
 /// Relative contexts and unions, with paths that select the same elements
@@ -64,6 +77,7 @@ fn compile<T, E>(
     let context = StaticContext {
         namespaces: &namespaces,
         variables: &[],
+        functions: None,
     };
     compile(source, &context)
 }
@@ -106,6 +120,7 @@ fn selects_the_same_elements_as_the_path() {
             documents: &documents,
             budget: &budget,
             cache: None,
+            functions: None,
         };
         let mut union = Vec::new();
         for path in &paths {
@@ -151,6 +166,7 @@ fn last_conditions_are_only_evaluated_for_the_element() {
         documents: &documents,
         budget: &budget,
         cache: None,
+        functions: None,
     };
     // For the root, the condition is an error.
     assert_eq!(
@@ -177,6 +193,7 @@ fn never_matches_other_nodes() {
             documents: &documents,
             budget: &budget,
             cache: None,
+            functions: None,
         };
         assert_eq!(any.matches(&context), Ok(false));
     }
@@ -191,8 +208,7 @@ fn refuses_contexts_that_do_not_select_elements() {
         ("//@*", "wildcard @*"),
         (".", "context that is not a path"),
         ("(//a)", ""),
-        ("//a[1]", "position in the path of a context"),
-        ("//a[b][1]", "position in the path of a context"),
+        ("//a[last()]", "last() in the path of a context"),
         ("//a/..", "context with a step that is not a child element"),
         (
             "//a/ancestor::b",
@@ -209,7 +225,7 @@ fn refuses_contexts_that_do_not_select_elements() {
         ("//processing-instruction()", ""),
         ("//node()", ""),
         ("//a | /", "context that selects the document node"),
-        ("//a | //b[1]", "position in the path of a context"),
+        ("//a | //b[last()]", "last() in the path of a context"),
         ("//a/(b)", ""),
     ] {
         let error = compile(source, Selector::compile).map_err(|error| error.kind);
@@ -245,10 +261,12 @@ fn evaluates_conditions_only_where_the_names_fit() {
                 documents: &documents,
                 budget: &budget,
                 cache: None,
+                functions: None,
             });
             result.map_err(|error| match error {
                 EvaluationError::Dynamic { code, .. } => code,
                 EvaluationError::LimitReached(limit) => limit,
+                EvaluationError::Unsupported(_) => "unsupported",
             })
         })
         .collect();
@@ -264,6 +282,7 @@ fn stops_when_the_budget_is_spent() {
         documents: &BTreeMap::new(),
         budget: &Budget::new(1),
         cache: None,
+        functions: None,
     };
     let result = selector("/r").matches(&context);
     assert_eq!(

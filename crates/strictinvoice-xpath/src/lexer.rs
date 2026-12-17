@@ -9,6 +9,8 @@ pub(crate) enum Token {
         prefix: Option<String>,
         local: String,
     },
+    /// `prefix:*`
+    Wildcard(String),
     Symbol(&'static str),
     End,
 }
@@ -63,8 +65,8 @@ fn next(source: &str, at: usize) -> Result<(Token, usize), CompileError> {
                 return Ok((token, prefix + 1 + local.len()));
             }
             if local.starts_with('*') {
-                let wildcard = format!("wildcard {}:*", &rest[..prefix]);
-                return Err(CompileError::unsupported(wildcard, at));
+                let token = Token::Wildcard(rest[..prefix].into());
+                return Ok((token, prefix + 2));
             }
         }
         let token = Token::Name {

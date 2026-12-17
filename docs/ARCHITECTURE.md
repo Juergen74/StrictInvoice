@@ -394,6 +394,7 @@ The inspected ZIP has SHA-256
 | Assertions per profile | 20,000 |
 | Included rule files; expanded elements of a rule file; their nesting | 64; 100,000; 64 |
 | Tokens; nesting per expression | 10,000; 64 |
+| Calls of XSLT functions inside each other | 32 |
 | Evaluation steps per invoice | 500 million |
 
 One sequence holds at most 2 million items, and one number at most about 2,000

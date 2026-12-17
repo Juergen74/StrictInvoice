@@ -12,6 +12,7 @@ fn compile(source: &str) -> Result<Expression, CompileError> {
     let context = StaticContext {
         namespaces: &namespaces,
         variables: &["x", "y"],
+        functions: None,
     };
     Expression::compile(source, &context)
 }
@@ -73,6 +74,20 @@ fn operators_bind_by_precedence() {
         ("2 * . cast as xs:boolean", "(2 * (. cast as xs:boolean))"),
         ("1, (2, 3), ()", "(1, (2, 3), ())"),
         ("((1))", "1"),
+        ("1 + 2 mod 3 * 4", "(1 + ((2 mod 3) * 4))"),
+        (
+            "1 lt 2 or 3 gt 4 or 5 ge 6",
+            "((1 lt 2) or (3 gt 4) or (5 ge 6))",
+        ),
+        (
+            "if (1) then 2 else if (3) then 4 else 5 + 6",
+            "(if (1) then 2 else (if (3) then 4 else (5 + 6)))",
+        ),
+        ("(if (1) then 2 else 3) + 4", "((if (1) then 2 else 3) + 4)"),
+        (
+            "some $a in 1 satisfies if ($a) then 1 else 2",
+            "(some $v2 in 1 satisfies (if ($v2) then 1 else 2))",
+        ),
     ] {
         assert_eq!(read(source), expected, "{source}");
     }
@@ -95,6 +110,12 @@ fn names_stars_and_hyphens_are_told_apart() {
         ("false", "(child::Q{}false)"),
         ("false()", "false()"),
         ("p:a/b", "(child::Q{u}a/child::Q{}b)"),
+        ("p:*/*", "(child::Q{u}*/child::*)"),
+        ("a/text()", "(child::Q{}a/child::text())"),
+        ("self::p:a", "(self::Q{u}a)"),
+        ("preceding-sibling::*", "(preceding-sibling::*)"),
+        ("if", "(child::Q{}if)"),
+        ("mod mod mod", "((child::Q{}mod) mod (child::Q{}mod))"),
         ("ö.ä", "(child::Q{}ö.ä)"),
         ("1.5 + .5 + 2.", "((1.5 + .5) + 2.)"),
         ("'a''b' = \"c\"", "('a''b' = 'c')"),
@@ -176,6 +197,8 @@ fn every_function_is_accepted_with_its_arguments() {
         "exists(.)",
         "false()",
         "matches('a', '\\s')",
+        "name()",
+        "name(.)",
         "normalize-space()",
         "normalize-space(.)",
         "not(.)",
@@ -189,6 +212,17 @@ fn every_function_is_accepted_with_its_arguments() {
         "true()",
         "upper-case('a')",
         "xs:decimal(.)",
+        "boolean(.)",
+        "distinct-values(.)",
+        "ends-with('a', 'b')",
+        "starts-with('a', 'b')",
+        "xs:integer(.)",
+        "replace('a', 'b', 'c')",
+        "string()",
+        "string(.)",
+        "string-join(., ',')",
+        "string-to-codepoints('a')",
+        "substring('a', 1)",
     ] {
         assert_eq!(read(source), source);
     }
@@ -197,9 +231,7 @@ fn every_function_is_accepted_with_its_arguments() {
 #[test]
 fn unused_constructs_are_refused_by_name_and_position() {
     for (source, construct, offset) in [
-        ("1 + (if (a) then b else c)", "if expression", 5),
         ("a idiv b", "operator idiv", 2),
-        ("a mod b", "operator mod", 2),
         ("1 to 2", "operator to", 2),
         ("a | b", "operator |", 2),
         ("a union b", "operator union", 2),
@@ -208,9 +240,6 @@ fn unused_constructs_are_refused_by_name_and_position() {
         ("a instance of xs:string", "operator instance", 2),
         ("a treat as xs:string", "operator treat", 2),
         ("a castable as xs:string", "operator castable", 2),
-        ("a lt b", "operator lt", 2),
-        ("a gt b", "operator gt", 2),
-        ("a ge b", "operator ge", 2),
         ("a is b", "operator is", 2),
         ("a << b", "operator <<", 2),
         ("a >> b", "operator >>", 2),
@@ -221,30 +250,35 @@ fn unused_constructs_are_refused_by_name_and_position() {
         ("1e3", "double literal", 0),
         ("1.5E-3", "double literal", 0),
         ("a[position() = 1]", "function position#0", 2),
-        ("a[last()]", "function last#0", 2),
+        ("a[last() - 1]", "function last#0", 2),
+        ("last()", "function last#0", 0),
         ("current-date()", "function current-date#0", 0),
         ("xs:date('2026-01-01')", "function xs:date#1", 0),
         ("p:f()", "function p:f#0", 0),
         ("string-length()", "function string-length#0", 0),
         ("matches('a', 'b', 'i')", "function matches#3", 0),
+        ("replace('a', 'b', 'c', 'i')", "function replace#4", 0),
+        ("replace('a', 'b', '$1')", "a replacement with $ or \\", 18),
+        ("replace('a', 'b', '\\')", "a replacement with $ or \\", 18),
         (
-            "document($x)",
-            "function document#1 with a computed last argument",
+            "replace('a', $x, '')",
+            "function replace#3 with a computed argument 2",
             0,
         ),
+        ("string-join(a)", "function string-join#1", 0),
+        ("distinct-values(a, 'c')", "function distinct-values#2", 0),
+        ("xs:integer(1, 2)", "function xs:integer#2", 0),
         (
-            "matches('a', $x)",
-            "function matches#2 with a computed last argument",
+            "document($x)",
+            "function document#1 with a computed argument 1",
             0,
         ),
         ("child::a", "axis child::", 0),
         ("a/descendant::b", "axis descendant::", 2),
-        ("preceding-sibling::a", "axis preceding-sibling::", 0),
-        ("text()", "kind test text()", 0),
+        ("following-sibling::a", "axis following-sibling::", 0),
         ("a/node()", "kind test node()", 2),
         ("ancestor::node()", "kind test node()", 10),
         ("@*", "wildcard @*", 1),
-        ("p:*", "wildcard p:*", 0),
         ("*:a", "wildcard *:name", 0),
         ("1 (: one :)", "XPath comment", 2),
         ("$p:x", "variable name with a prefix, $p:x,", 1),
@@ -257,8 +291,10 @@ fn unused_constructs_are_refused_by_name_and_position() {
     }
 }
 
+/// Such a predicate is a position if its value is a number, and a condition
+/// otherwise; that is decided for each item.
 #[test]
-fn predicates_that_may_be_numbers_are_refused() {
+fn predicates_that_may_be_numbers_are_decided_when_evaluated() {
     for source in [
         "a[1 + 1]",
         "a[1.0]",
@@ -271,12 +307,9 @@ fn predicates_that_may_be_numbers_are_refused() {
         "a[(b, 1)]",
         "a[(1)[true()]]",
     ] {
-        assert_eq!(
-            unsupported(source).0,
-            "predicate that may be a number",
-            "{source}"
-        );
+        assert!(read(source).contains("[value "), "{source}");
     }
+    assert_eq!(read("a[last()]"), "(child::Q{}a[last()])");
     for source in [
         "a[b]",
         "a['']",

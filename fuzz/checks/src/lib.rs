@@ -116,6 +116,7 @@ pub fn xpath(data: &[u8]) {
     let context = StaticContext {
         namespaces: &namespaces,
         variables: &variables,
+        functions: None,
     };
     let expression = Expression::compile(source, &context);
     let selector = Selector::compile(
@@ -158,6 +159,7 @@ pub fn xpath(data: &[u8]) {
             documents: &documents,
             budget: &unlimited,
             cache: None,
+            functions: None,
         };
         let variables: Vec<Value<'_>> = (0..variables.len())
             .map(|number| {

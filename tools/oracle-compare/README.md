@@ -72,3 +72,29 @@ and the test `kosit_baseline` fail on any difference. `kosit-reports` also
 writes each complete report to the folder given, for inspection; never put that
 folder in the repository. Without the first variable the test prints `SKIPPED`;
 with it, a missing file is a failure.
+
+## XRechnung: the XSLT functions
+
+`functions-record` runs the three XSLT functions of the XRechnung rules that a
+rule reaches, `xr:checkIBAN`, `u:slack` and `u:decimalOrZero`, in Saxon on 1,100
+values made by a fixed generator: valid and broken IBANs of twelve countries
+with spaces, tabs, line feeds and lower case, decimals at and beyond the bounds
+of the slack, and values that cannot be cast. Saxon runs the compiled XSLT of
+the release as the release ships it, through a small stylesheet written by
+this tool that imports it; both it and the values are written to a temporary
+folder that is deleted afterwards.
+
+| Variable | Meaning |
+|---|---|
+| `STRICTINVOICE_XRECHNUNG_SCHEMATRON_FOLDER` | The extracted XRechnung Schematron release 2.6.0 |
+| `STRICTINVOICE_SAXON_DIR`, `STRICTINVOICE_JAVA` | As above |
+
+```bash
+cargo run -p oracle-compare -- functions-check
+cargo run -p oracle-compare -- functions-record
+```
+
+`baseline/xrechnung-functions-2.6.0.tsv` holds the three calling expressions,
+and for each case the generated values and Saxon's result or error code. It
+holds no official content. The test `official_functions` of
+`strictinvoice-rules` compares StrictInvoice with it.

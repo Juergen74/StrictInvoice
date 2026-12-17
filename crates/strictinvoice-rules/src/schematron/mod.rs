@@ -8,11 +8,12 @@ mod compile;
 mod run;
 #[cfg(test)]
 mod tests;
+mod xslt;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use strictinvoice_xml::{Document, Position};
-use strictinvoice_xpath::{Expression, Selector};
+use strictinvoice_xpath::{Expression, Functions, Selector};
 
 use crate::Problem;
 
@@ -38,6 +39,11 @@ pub struct Schematron {
     globals: Vec<Global>,
     /// Positions in `globals`, each after those it refers to.
     order: Vec<usize>,
+    /// The `xsl:function`s that a rule can reach, compiled. Their bodies see
+    /// the global variables.
+    functions: Functions,
+    /// The names of those that no rule can reach, which are not compiled.
+    unused_functions: Vec<String>,
     deviations: Vec<Deviation>,
     problems: Vec<Problem>,
 }
@@ -169,6 +175,13 @@ impl Schematron {
     /// Where the rules are read as the KoSIT validator reads them.
     pub fn deviations(&self) -> &[Deviation] {
         &self.deviations
+    }
+
+    /// The `xsl:function`s that no context, test, message or variable can
+    /// reach, directly or through another function or a variable, such as
+    /// `u:gln#1`. They are not compiled, and need no support.
+    pub fn unused_functions(&self) -> &[String] {
+        &self.unused_functions
     }
 
     /// The assertions and reports in the file, also the unsupported ones.

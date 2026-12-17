@@ -141,6 +141,20 @@ impl<'a> Item<'a> {
         }
     }
 
+    /// `xs:integer()`: a decimal or double loses its fraction.
+    pub(crate) fn to_integer(&self) -> Result<BigDecimal> {
+        let number = match self {
+            Self::Node(node) => return parse_integer(&node.string_value()),
+            Self::Untyped(text) | Self::String(text) => return parse_integer(text),
+            Self::Integer(number) | Self::Decimal(number) => number.clone(),
+            Self::Double(number) => BigDecimal::try_from(number.trunc()).map_err(|_| {
+                EvaluationError::dynamic("FOCA0002", format!("{number} is not an integer"))
+            })?,
+            Self::Boolean(value) => BigDecimal::from(u8::from(*value)),
+        };
+        limited(number.with_scale_round(0, RoundingMode::Down))
+    }
+
     /// `cast as xs:boolean`
     pub(crate) fn to_boolean(&self) -> Result<bool> {
         match self {
@@ -203,7 +217,7 @@ pub(crate) fn general_pair(
 ) -> Result<bool> {
     use Item::{Boolean, Decimal, Double, Integer, Untyped};
     // Untyped text takes the type of the other side.
-    let convert = |untyped: &Item<'_>, other: &Item<'_>| {
+    let convert = |untyped: &Item<'_>, other: &Item<'_>| -> Result<Option<Item<'_>>> {
         Ok(match (untyped, other) {
             (Untyped(_), Integer(_) | Decimal(_) | Double(_)) => Some(Double(untyped.to_double()?)),
             (Untyped(_), Boolean(_)) => Some(Boolean(untyped.to_boolean()?)),
@@ -262,6 +276,8 @@ pub(crate) fn arithmetic<'a>(
                 Arithmetic::Subtract => a - b,
                 Arithmetic::Multiply => a * b,
                 Arithmetic::Divide => a / b,
+                // The sign of the dividend, as in IEEE fmod.
+                Arithmetic::Modulo => a % b,
             }));
         }
     };
@@ -270,6 +286,7 @@ pub(crate) fn arithmetic<'a>(
         Arithmetic::Subtract => a - b,
         Arithmetic::Multiply => a * b,
         Arithmetic::Divide => return Ok(Decimal(limited(divide(left, right)?)?)),
+        Arithmetic::Modulo => remainder(a, b)?,
     };
     let number = limited(number)?;
     Ok(match (left, right) {
@@ -282,9 +299,11 @@ pub(crate) fn arithmetic<'a>(
 /// `b`. The standard leaves this open, and this is what Saxon does.
 fn divide(a: &Item<'_>, b: &Item<'_>) -> Result<BigDecimal> {
     // Decimals lose their zeros at the end, so 410.0 has the scale -1.
-    let digits = |number: &Item<'_>| match number {
-        Item::Decimal(number) => Ok(number.normalized().into_bigint_and_scale()),
-        other => Ok(other.to_decimal()?.into_bigint_and_scale()),
+    let digits = |number: &Item<'_>| -> Result<(BigInt, i64)> {
+        match number {
+            Item::Decimal(number) => Ok(number.normalized().into_bigint_and_scale()),
+            other => Ok(other.to_decimal()?.into_bigint_and_scale()),
+        }
     };
     let (a, a_scale) = digits(a)?;
     let (b, b_scale) = digits(b)?;
@@ -301,6 +320,22 @@ fn divide(a: &Item<'_>, b: &Item<'_>) -> Result<BigDecimal> {
         quotient += if a.sign() == b.sign() { 1 } else { -1 };
     }
     Ok(BigDecimal::new(quotient, scale))
+}
+
+/// `a - b * trunc(a div b)`, which has the sign of `a`. Exact.
+fn remainder(a: &BigDecimal, b: &BigDecimal) -> Result<BigDecimal> {
+    let (a, a_scale) = a.as_bigint_and_scale();
+    let (b, b_scale) = b.as_bigint_and_scale();
+    if b.is_zero() {
+        return Err(EvaluationError::dynamic("FOAR0001", "division by zero"));
+    }
+    let scale = a_scale.max(b_scale);
+    let widen = |digits: &BigInt, from: i64| {
+        let shift = u32::try_from(scale - from).map_err(|_| EvaluationError::LimitReached(DIGITS));
+        Ok::<_, EvaluationError>(digits * BigInt::from(10).pow(shift?))
+    };
+    let rest = widen(&a, a_scale)? % widen(&b, b_scale)?;
+    Ok(BigDecimal::new(rest, scale))
 }
 
 const DIGITS: &str = "digits of a number";
@@ -343,6 +378,16 @@ fn is_decimal(number: &str) -> bool {
     let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
     let is_digits = |text: &str| text.bytes().all(|byte| byte.is_ascii_digit());
     is_digits(whole) && is_digits(fraction) && !(whole.is_empty() && fraction.is_empty())
+}
+
+/// An optional sign and digits.
+fn parse_integer(text: &str) -> Result<BigDecimal> {
+    let number = trim(text);
+    let digits = number.strip_prefix(['+', '-']).unwrap_or(number);
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(not_a("integer", text));
+    }
+    parse_decimal(number)
 }
 
 pub(crate) fn parse_double(text: &str) -> Result<f64> {

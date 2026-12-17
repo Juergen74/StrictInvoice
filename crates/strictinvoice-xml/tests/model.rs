@@ -160,9 +160,9 @@ fn nodes_of_two_documents_are_different() {
 }
 
 #[test]
-fn elements_keep_the_name_as_written() {
+fn elements_and_attributes_keep_the_name_as_written() {
     let document = parse(
-        "<?xml version='1.0'?>\n<p:r xmlns:p='u' xmlns='v' k='1'><a/><p:b\n/><c\tk='2'></c></p:r>",
+        "<?xml version='1.0'?>\n<p:r xmlns:p='u' xmlns='v' k='1' p:m = '3'><a/><p:b\n/><c\tk='2'>t</c></p:r>",
     );
     let names: Vec<_> = document
         .root()
@@ -171,8 +171,9 @@ fn elements_keep_the_name_as_written() {
         .collect();
     assert_eq!(
         names,
-        [None, Some("p:r"), Some("a"), Some("p:b"), Some("c")]
+        [None, Some("p:r"), Some("a"), Some("p:b"), Some("c"), None]
     );
-    let attribute = document.root_element().attributes().next();
-    assert_eq!(attribute.and_then(|it| it.written_name()), None);
+    let attributes = document.root_element().attributes();
+    let names: Vec<_> = attributes.map(|it| it.written_name()).collect();
+    assert_eq!(names, [Some("k"), Some("p:m")]);
 }

@@ -1,0 +1,1110 @@
+# Results of Saxon-HE 12.9 for the XSLT functions of the XRechnung Schematron
+# release 2.6.0 that a rule can reach, as its compiled XSLT has them. Written by
+# `oracle-compare functions-record`. The values are generated, the expressions
+# are written for this comparison; nothing here is official content.
+#
+# expression, function, the expression on a case element with a v per value
+# case, function, Saxon's result or error and the code, values (\t, \n, \r, \\)
+expression	iban	string(xr:checkIBAN(string(v)))
+expression	slack	string(u:slack(v[1], v[2], v[3]))
+expression	zero	string(u:decimalOrZero(v))
+case	iban	true	DE38264753539427134561
+case	iban	true	DE38 2647 5353 9427 1345 61
+case	iban	true	DE38\t2647\t5353\t9427\t1345\t61
+case	iban	true	 DE38264753539427134561 
+case	iban	false	de38264753539427134561
+case	iban	false	de38264753539427134561
+case	iban	false	DE39264753539427134561
+case	iban	false	DE38267453539427134561
+case	iban	false	DE38264753539427134567
+case	iban	false	DE3826475353942713456
+case	iban	false	DE382647535394271345618
+case	iban	false	DE00264753539427134561
+case	iban	false	DE38x64753539427134561
+case	iban	false	de38264753539427134561
+case	iban	false	DE38
+case	iban	false	DE7840077841919717108999327241882
+case	iban	true	AT211233299543726717
+case	iban	true	AT21 1233 2995 4372 6717
+case	iban	true	AT21  1233  2995  4372  6717
+case	iban	true	 AT211233299543726717 
+case	iban	false	at211233299543726717
+case	iban	false	at211233299543726717
+case	iban	false	AT221233299543726717
+case	iban	false	AT211233299534726717
+case	iban	false	AT211233299543726713
+case	iban	false	AT21123329954372671
+case	iban	false	AT2112332995437267175
+case	iban	false	AT001233299543726717
+case	iban	false	AT210233299543726717
+case	iban	false	XX211233299543726717
+case	iban	false	AT21
+case	iban	false	AT54837453192310148213766
+case	iban	true	FR5241680575407588GHN395669
+case	iban	true	FR52 4168 0575 4075 88GH N395 669
+case	iban	true	FR52 4168 0575 4075 88GH N395 669
+case	iban	true	 FR5241680575407588GHN395669 
+case	iban	false	fr5241680575407588ghn395669
+case	iban	false	fr5241680575407588GHN395669
+case	iban	false	FR5341680575407588GHN395669
+case	iban	true	FR5241680575407588GHN395669
+case	iban	false	FR5241680575407588GHN395667
+case	iban	false	FR5241680575407588GHN39566
+case	iban	false	FR5241680575407588GHN3956693
+case	iban	false	FR0041680575407588GHN395669
+case	iban	false	FR52x1680575407588GHN395669
+case	iban	false	XX5241680575407588GHN395669
+case	iban	false	FR52
+case	iban	false	FR67
+case	iban	true	GB63CUSX83714987693102
+case	iban	true	GB63 CUSX 8371 4987 6931 02
+case	iban	true	GB63  CUSX  8371  4987  6931  02
+case	iban	true	 GB63CUSX83714987693102 
+case	iban	false	gb63cusx83714987693102
+case	iban	false	gb63CUSX83714987693102
+case	iban	false	GB64CUSX83714987693102
+case	iban	false	GB63CUXS83714987693102
+case	iban	false	GB63CUSX83714987693107
+case	iban	false	GB63CUSX8371498769310
+case	iban	false	GB63CUSX837149876931022
+case	iban	false	GB00CUSX83714987693102
+case	iban	false	GB63CUSXx3714987693102
+case	iban	false	de63CUSX83714987693102
+case	iban	false	GB63
+case	iban	false	GB16461590573245665824416395024931392825
+case	iban	true	NL26REAC2450838776
+case	iban	true	NL26 REAC 2450 8387 76
+case	iban	false	NL26 REAC 2450 8387 76
+case	iban	true	 NL26REAC2450838776 
+case	iban	false	nl26reac2450838776
+case	iban	false	nl26REAC2450838776
+case	iban	false	NL27REAC2450838776
+case	iban	false	NL26REAC2450838767
+case	iban	false	NL26REAC2450838777
+case	iban	false	NL26REAC245083877
+case	iban	false	NL26REAC24508387761
+case	iban	false	NL00REAC2450838776
+case	iban	false	NL26REACÄ450838776
+case	iban	false	1E26REAC2450838776
+case	iban	false	NL26
+case	iban	false	NL81490630770
+case	iban	true	IT38Z9030205290522874618163
+case	iban	true	IT38 Z903 0205 2905 2287 4618 163
+case	iban	false	IT38-Z903-0205-2905-2287-4618-163
+case	iban	true	 IT38Z9030205290522874618163 
+case	iban	false	it38z9030205290522874618163
+case	iban	false	it38Z9030205290522874618163
+case	iban	false	IT39Z9030205290522874618163
+case	iban	false	IT38Z9030205209522874618163
+case	iban	false	IT38Z9030205290522874618167
+case	iban	false	IT38Z903020529052287461816
+case	iban	false	IT38Z90302052905228746181631
+case	iban	false	IT00Z9030205290522874618163
+case	iban	false	IT38Zx030205290522874618163
+case	iban	false	1E38Z9030205290522874618163
+case	iban	false	IT38
+case	iban	false	IT843670268327695062853664264360396660
+case	iban	true	CH938905849550UT50092
+case	iban	true	CH93 8905 8495 50UT 5009 2
+case	iban	false	CH93 8905 8495 50UT 5009 2
+case	iban	true	 CH938905849550UT50092 
+case	iban	false	ch938905849550ut50092
+case	iban	false	ch938905849550UT50092
+case	iban	false	CH948905849550UT50092
+case	iban	true	CH938905849550UT50092
+case	iban	false	CH938905849550UT50097
+case	iban	false	CH938905849550UT5009
+case	iban	false	CH938905849550UT500929
+case	iban	false	CH008905849550UT50092
+case	iban	false	CH93Ä905849550UT50092
+case	iban	false	XX938905849550UT50092
+case	iban	false	CH93
+case	iban	false	CH3427838119
+case	iban	true	BE82952199683047
+case	iban	true	BE82 9521 9968 3047
+case	iban	true	BE82\n9521\n9968\n3047
+case	iban	true	 BE82952199683047 
+case	iban	false	be82952199683047
+case	iban	false	be82952199683047
+case	iban	false	BE83952199683047
+case	iban	false	BE82952199863047
+case	iban	false	BE82952199683043
+case	iban	false	BE8295219968304
+case	iban	false	BE829521996830470
+case	iban	false	BE00952199683047
+case	iban	false	BE82x52199683047
+case	iban	false	de82952199683047
+case	iban	false	BE82
+case	iban	false	BE773837264702222749840251353
+case	iban	true	NO9562442057523
+case	iban	true	NO95 6244 2057 523
+case	iban	true	NO95 6244 2057 523
+case	iban	true	 NO9562442057523 
+case	iban	false	no9562442057523
+case	iban	false	no9562442057523
+case	iban	false	NO9662442057523
+case	iban	false	NO9526442057523
+case	iban	false	NO9562442057527
+case	iban	false	NO956244205752
+case	iban	false	NO95624420575239
+case	iban	false	NO0062442057523
+case	iban	false	NO9502442057523
+case	iban	false	de9562442057523
+case	iban	false	NO95
+case	iban	false	NO229578
+case	iban	true	MT68TJXI00864468DH5449607500482
+case	iban	true	MT68 TJXI 0086 4468 DH54 4960 7500 482
+case	iban	true	MT68\tTJXI\t0086\t4468\tDH54\t4960\t7500\t482
+case	iban	true	 MT68TJXI00864468DH5449607500482 
+case	iban	false	mt68tjxi00864468dh5449607500482
+case	iban	false	mt68TJXI00864468DH5449607500482
+case	iban	false	MT69TJXI00864468DH5449607500482
+case	iban	false	MT68TJXI00864468DH4549607500482
+case	iban	false	MT68TJXI00864468DH5449607500487
+case	iban	false	MT68TJXI00864468DH544960750048
+case	iban	false	MT68TJXI00864468DH54496075004820
+case	iban	false	MT00TJXI00864468DH5449607500482
+case	iban	true	MT68TJXI00864468DH5449607500482
+case	iban	false	de68TJXI00864468DH5449607500482
+case	iban	false	MT68
+case	iban	false	MT3212765162
+case	iban	true	LC57CSOV210320703198318083452221
+case	iban	true	LC57 CSOV 2103 2070 3198 3180 8345 2221
+case	iban	true	LC57\tCSOV\t2103\t2070\t3198\t3180\t8345\t2221
+case	iban	true	 LC57CSOV210320703198318083452221 
+case	iban	false	lc57csov210320703198318083452221
+case	iban	false	lc57CSOV210320703198318083452221
+case	iban	false	LC58CSOV210320703198318083452221
+case	iban	false	LC57CSOV210327003198318083452221
+case	iban	false	LC57CSOV210320703198318083452227
+case	iban	false	LC57CSOV21032070319831808345222
+case	iban	false	LC57CSOV2103207031983180834522215
+case	iban	false	LC00CSOV210320703198318083452221
+case	iban	false	LC57CSOVÄ10320703198318083452221
+case	iban	false	D157CSOV210320703198318083452221
+case	iban	false	LC57
+case	iban	false	LC862
+case	iban	true	PL91088879468097994853327969
+case	iban	true	PL91 0888 7946 8097 9948 5332 7969
+case	iban	false	PL91 0888 7946 8097 9948 5332 7969
+case	iban	true	 PL91088879468097994853327969 
+case	iban	false	pl91088879468097994853327969
+case	iban	false	pl91088879468097994853327969
+case	iban	false	PL92088879468097994853327969
+case	iban	true	PL91088879468097994853327969
+case	iban	false	PL91088879468097994853327967
+case	iban	false	PL9108887946809799485332796
+case	iban	false	PL910888794680979948533279690
+case	iban	false	PL00088879468097994853327969
+case	iban	false	PL91x88879468097994853327969
+case	iban	false	de91088879468097994853327969
+case	iban	false	PL91
+case	iban	false	PL845724759570778909556393919955525480982
+case	iban	true	DE79704275634720621288
+case	iban	true	DE79 7042 7563 4720 6212 88
+case	iban	false	DE79 7042 7563 4720 6212 88
+case	iban	true	 DE79704275634720621288 
+case	iban	false	de79704275634720621288
+case	iban	false	de79704275634720621288
+case	iban	false	DE80704275634720621288
+case	iban	false	DE79704257634720621288
+case	iban	false	DE79704275634720621287
+case	iban	false	DE7970427563472062128
+case	iban	false	DE797042756347206212889
+case	iban	false	DE00704275634720621288
+case	iban	false	DE79x04275634720621288
+case	iban	false	XX79704275634720621288
+case	iban	false	DE79
+case	iban	false	DE875608744194411598
+case	iban	true	AT395781676797760035
+case	iban	true	AT39 5781 6767 9776 0035
+case	iban	true	AT39  5781  6767  9776  0035
+case	iban	true	 AT395781676797760035 
+case	iban	false	at395781676797760035
+case	iban	false	at395781676797760035
+case	iban	false	AT405781676797760035
+case	iban	false	AT397581676797760035
+case	iban	false	AT395781676797760037
+case	iban	false	AT39578167679776003
+case	iban	false	AT3957816767977600353
+case	iban	false	AT005781676797760035
+case	iban	false	AT39/781676797760035
+case	iban	false	de395781676797760035
+case	iban	false	AT39
+case	iban	false	AT9
+case	iban	true	FR1538242512627593YLX108687
+case	iban	true	FR15 3824 2512 6275 93YL X108 687
+case	iban	false	FR15 3824 2512 6275 93YL X108 687
+case	iban	true	 FR1538242512627593YLX108687 
+case	iban	false	fr1538242512627593ylx108687
+case	iban	false	fr1538242512627593YLX108687
+case	iban	false	FR1638242512627593YLX108687
+case	iban	false	FR1538242152627593YLX108687
+case	iban	false	FR1538242512627593YLX108683
+case	iban	false	FR1538242512627593YLX10868
+case	iban	false	FR1538242512627593YLX1086877
+case	iban	false	FR0038242512627593YLX108687
+case	iban	false	FR15Ä8242512627593YLX108687
+case	iban	false	XX1538242512627593YLX108687
+case	iban	false	FR15
+case	iban	false	FR052443201881832016803
+case	iban	true	GB14ZPBO72140031953753
+case	iban	true	GB14 ZPBO 7214 0031 9537 53
+case	iban	false	GB14 ZPBO 7214 0031 9537 53
+case	iban	true	 GB14ZPBO72140031953753 
+case	iban	false	gb14zpbo72140031953753
+case	iban	false	gb14ZPBO72140031953753
+case	iban	false	GB15ZPBO72140031953753
+case	iban	false	GB14ZPBO72140031593753
+case	iban	false	GB14ZPBO72140031953757
+case	iban	false	GB14ZPBO7214003195375
+case	iban	false	GB14ZPBO721400319537536
+case	iban	false	GB00ZPBO72140031953753
+case	iban	false	GB14ZPBOÄ2140031953753
+case	iban	false	ZZ14ZPBO72140031953753
+case	iban	false	GB14
+case	iban	false	GB7937538442935
+case	iban	true	NL22HIRX4087432532
+case	iban	true	NL22 HIRX 4087 4325 32
+case	iban	true	NL22 HIRX 4087 4325 32
+case	iban	true	 NL22HIRX4087432532 
+case	iban	false	nl22hirx4087432532
+case	iban	false	nl22HIRX4087432532
+case	iban	false	NL23HIRX4087432532
+case	iban	false	NL22HIRX4084732532
+case	iban	false	NL22HIRX4087432537
+case	iban	false	NL22HIRX408743253
+case	iban	false	NL22HIRX40874325323
+case	iban	false	NL00HIRX4087432532
+case	iban	false	NL22HIRX0087432532
+case	iban	false	ZZ22HIRX4087432532
+case	iban	true	NL22
+case	iban	false	NL32948858289
+case	iban	true	IT29F4836425352986472531364
+case	iban	true	IT29 F483 6425 3529 8647 2531 364
+case	iban	false	IT29 F483 6425 3529 8647 2531 364
+case	iban	true	 IT29F4836425352986472531364 
+case	iban	false	it29f4836425352986472531364
+case	iban	false	it29F4836425352986472531364
+case	iban	false	IT30F4836425352986472531364
+case	iban	false	IT29F4836425352986742531364
+case	iban	false	IT29F4836425352986472531367
+case	iban	false	IT29F483642535298647253136
+case	iban	false	IT29F48364253529864725313649
+case	iban	false	IT00F4836425352986472531364
+case	iban	false	IT29Fx836425352986472531364
+case	iban	false	ZZ29F4836425352986472531364
+case	iban	false	IT29
+case	iban	false	IT74669502057987173101314384612
+case	iban	true	CH023064695616RK64601
+case	iban	true	CH02 3064 6956 16RK 6460 1
+case	iban	false	CH02-3064-6956-16RK-6460-1
+case	iban	true	 CH023064695616RK64601 
+case	iban	false	ch023064695616rk64601
+case	iban	false	ch023064695616RK64601
+case	iban	false	CH033064695616RK64601
+case	iban	false	CH023604695616RK64601
+case	iban	false	CH023064695616RK64607
+case	iban	false	CH023064695616RK6460
+case	iban	false	CH023064695616RK646013
+case	iban	false	CH003064695616RK64601
+case	iban	false	CH020064695616RK64601
+case	iban	false	D1023064695616RK64601
+case	iban	false	CH02
+case	iban	false	CH997610975206
+case	iban	true	BE61754213874758
+case	iban	true	BE61 7542 1387 4758
+case	iban	true	BE61\n7542\n1387\n4758
+case	iban	true	 BE61754213874758 
+case	iban	false	be61754213874758
+case	iban	false	be61754213874758
+case	iban	false	BE62754213874758
+case	iban	false	BE61574213874758
+case	iban	false	BE61754213874757
+case	iban	false	BE6175421387475
+case	iban	false	BE617542138747587
+case	iban	false	BE00754213874758
+case	iban	false	BE61/54213874758
+case	iban	false	1E61754213874758
+case	iban	false	BE61
+case	iban	false	BE238359445882
+case	iban	true	NO2864108749977
+case	iban	true	NO28 6410 8749 977
+case	iban	true	NO28 6410 8749 977
+case	iban	true	 NO2864108749977 
+case	iban	false	no2864108749977
+case	iban	false	no2864108749977
+case	iban	false	NO2964108749977
+case	iban	true	NO2864108749977
+case	iban	false	NO2864108749973
+case	iban	false	NO286410874997
+case	iban	false	NO28641087499770
+case	iban	false	NO0064108749977
+case	iban	false	NO28x4108749977
+case	iban	false	XX2864108749977
+case	iban	false	NO28
+case	iban	false	NO442362351633811365038
+case	iban	true	MT67WTOM31552435AZ3936501182044
+case	iban	true	MT67 WTOM 3155 2435 AZ39 3650 1182 044
+case	iban	true	MT67  WTOM  3155  2435  AZ39  3650  1182  044
+case	iban	true	 MT67WTOM31552435AZ3936501182044 
+case	iban	false	mt67wtom31552435az3936501182044
+case	iban	false	mt67WTOM31552435AZ3936501182044
+case	iban	false	MT68WTOM31552435AZ3936501182044
+case	iban	true	MT67WTOM31552435AZ3936501182044
+case	iban	false	MT67WTOM31552435AZ3936501182047
+case	iban	false	MT67WTOM31552435AZ393650118204
+case	iban	false	MT67WTOM31552435AZ39365011820441
+case	iban	false	MT00WTOM31552435AZ3936501182044
+case	iban	false	MT67WTOM01552435AZ3936501182044
+case	iban	false	de67WTOM31552435AZ3936501182044
+case	iban	false	MT67
+case	iban	false	MT86206496181002598280087223220138
+case	iban	true	LC22ANLE953862359709604228494297
+case	iban	true	LC22 ANLE 9538 6235 9709 6042 2849 4297
+case	iban	true	LC22 ANLE 9538 6235 9709 6042 2849 4297
+case	iban	true	 LC22ANLE953862359709604228494297 
+case	iban	false	lc22anle953862359709604228494297
+case	iban	false	lc22ANLE953862359709604228494297
+case	iban	false	LC23ANLE953862359709604228494297
+case	iban	false	LC22ANEL953862359709604228494297
+case	iban	false	LC22ANLE953862359709604228494293
+case	iban	false	LC22ANLE95386235970960422849429
+case	iban	false	LC22ANLE9538623597096042284942973
+case	iban	false	LC00ANLE953862359709604228494297
+case	iban	false	LC22ANLEx53862359709604228494297
+case	iban	false	ZZ22ANLE953862359709604228494297
+case	iban	false	LC22
+case	iban	false	LC4169538510
+case	iban	true	PL89902427679067060548374817
+case	iban	true	PL89 9024 2767 9067 0605 4837 4817
+case	iban	true	PL89\n9024\n2767\n9067\n0605\n4837\n4817
+case	iban	true	 PL89902427679067060548374817 
+case	iban	false	pl89902427679067060548374817
+case	iban	false	pl89902427679067060548374817
+case	iban	false	PL90902427679067060548374817
+case	iban	false	PL89902427670967060548374817
+case	iban	false	PL89902427679067060548374813
+case	iban	false	PL8990242767906706054837481
+case	iban	false	PL899024276790670605483748173
+case	iban	false	PL00902427679067060548374817
+case	iban	false	PL89x02427679067060548374817
+case	iban	false	D189902427679067060548374817
+case	iban	false	PL89
+case	iban	false	PL27189088176064425679193632465546
+case	iban	true	DE30882103440549042758
+case	iban	true	DE30 8821 0344 0549 0427 58
+case	iban	true	DE30 8821 0344 0549 0427 58
+case	iban	true	 DE30882103440549042758 
+case	iban	false	de30882103440549042758
+case	iban	false	de30882103440549042758
+case	iban	false	DE31882103440549042758
+case	iban	false	DE30882103404549042758
+case	iban	false	DE30882103440549042757
+case	iban	false	DE3088210344054904275
+case	iban	false	DE308821034405490427588
+case	iban	false	DE00882103440549042758
+case	iban	false	DE30082103440549042758
+case	iban	false	XX30882103440549042758
+case	iban	false	DE30
+case	iban	false	DE69856872857513179468856154966
+case	iban	true	AT440238129654319056
+case	iban	true	AT44 0238 1296 5431 9056
+case	iban	true	AT44\n0238\n1296\n5431\n9056
+case	iban	true	 AT440238129654319056 
+case	iban	false	at440238129654319056
+case	iban	false	at440238129654319056
+case	iban	false	AT450238129654319056
+case	iban	false	AT440231829654319056
+case	iban	false	AT440238129654319057
+case	iban	false	AT44023812965431905
+case	iban	false	AT4402381296543190568
+case	iban	false	AT000238129654319056
+case	iban	true	AT440238129654319056
+case	iban	false	1E440238129654319056
+case	iban	false	AT44
+case	iban	false	AT7733730154677
+case	iban	true	FR6451643950743497XXS593754
+case	iban	true	FR64 5164 3950 7434 97XX S593 754
+case	iban	true	FR64  5164  3950  7434  97XX  S593  754
+case	iban	true	 FR6451643950743497XXS593754 
+case	iban	false	fr6451643950743497xxs593754
+case	iban	false	fr6451643950743497XXS593754
+case	iban	false	FR6551643950743497XXS593754
+case	iban	false	FR6451643950744397XXS593754
+case	iban	false	FR6451643950743497XXS593757
+case	iban	false	FR6451643950743497XXS59375
+case	iban	false	FR6451643950743497XXS5937546
+case	iban	false	FR0051643950743497XXS593754
+case	iban	false	FR64Ä1643950743497XXS593754
+case	iban	false	1E6451643950743497XXS593754
+case	iban	false	FR64
+case	iban	false	FR606829197958569951698047766380148
+case	iban	true	GB43NKLS34919660868307
+case	iban	true	GB43 NKLS 3491 9660 8683 07
+case	iban	false	GB43 NKLS 3491 9660 8683 07
+case	iban	true	 GB43NKLS34919660868307 
+case	iban	false	gb43nkls34919660868307
+case	iban	false	gb43NKLS34919660868307
+case	iban	false	GB44NKLS34919660868307
+case	iban	false	GB43NKLS43919660868307
+case	iban	false	GB43NKLS34919660868303
+case	iban	false	GB43NKLS3491966086830
+case	iban	false	GB43NKLS349196608683077
+case	iban	false	GB00NKLS34919660868307
+case	iban	false	GB43NKLS/4919660868307
+case	iban	false	1E43NKLS34919660868307
+case	iban	false	GB43
+case	iban	false	GB957874914558535452071192707731644
+case	iban	true	NL90BTKM6524138625
+case	iban	true	NL90 BTKM 6524 1386 25
+case	iban	false	NL90 BTKM 6524 1386 25
+case	iban	true	 NL90BTKM6524138625 
+case	iban	false	nl90btkm6524138625
+case	iban	false	nl90BTKM6524138625
+case	iban	false	NL91BTKM6524138625
+case	iban	false	NL90BTKM6254138625
+case	iban	false	NL90BTKM6524138627
+case	iban	false	NL90BTKM652413862
+case	iban	false	NL90BTKM65241386259
+case	iban	false	NL00BTKM6524138625
+case	iban	false	NL90BTKM0524138625
+case	iban	false	D190BTKM6524138625
+case	iban	false	NL90
+case	iban	false	NL207265
+case	iban	true	IT55Z9950474569059556561701
+case	iban	true	IT55 Z995 0474 5690 5955 6561 701
+case	iban	true	IT55  Z995  0474  5690  5955  6561  701
+case	iban	true	 IT55Z9950474569059556561701 
+case	iban	false	it55z9950474569059556561701
+case	iban	false	it55Z9950474569059556561701
+case	iban	false	IT56Z9950474569059556561701
+case	iban	false	IT55Z9950474569059556516701
+case	iban	false	IT55Z9950474569059556561707
+case	iban	false	IT55Z995047456905955656170
+case	iban	false	IT55Z99504745690595565617016
+case	iban	false	IT00Z9950474569059556561701
+case	iban	false	IT55Zx950474569059556561701
+case	iban	false	de55Z9950474569059556561701
+case	iban	false	IT55
+case	iban	false	IT87132206235801357083315280365
+case	iban	true	CH351507985921LH43095
+case	iban	true	CH35 1507 9859 21LH 4309 5
+case	iban	true	CH35\n1507\n9859\n21LH\n4309\n5
+case	iban	true	 CH351507985921LH43095 
+case	iban	false	ch351507985921lh43095
+case	iban	false	ch351507985921LH43095
+case	iban	false	CH361507985921LH43095
+case	iban	false	CH351507958921LH43095
+case	iban	false	CH351507985921LH43097
+case	iban	false	CH351507985921LH4309
+case	iban	false	CH351507985921LH430958
+case	iban	false	CH001507985921LH43095
+case	iban	false	CH35/507985921LH43095
+case	iban	false	de351507985921LH43095
+case	iban	false	CH35
+case	iban	false	CH1756971059779614734572023
+case	iban	true	BE94382345243436
+case	iban	true	BE94 3823 4524 3436
+case	iban	true	BE94\n3823\n4524\n3436
+case	iban	true	 BE94382345243436 
+case	iban	false	be94382345243436
+case	iban	false	be94382345243436
+case	iban	false	BE95382345243436
+case	iban	false	BE94328345243436
+case	iban	false	BE94382345243437
+case	iban	false	BE9438234524343
+case	iban	false	BE943823452434364
+case	iban	false	BE00382345243436
+case	iban	false	BE94x82345243436
+case	iban	false	de94382345243436
+case	iban	false	BE94
+case	iban	false	BE12550691
+case	iban	true	NO5612006996495
+case	iban	true	NO56 1200 6996 495
+case	iban	true	NO56  1200  6996  495
+case	iban	true	 NO5612006996495 
+case	iban	false	no5612006996495
+case	iban	false	no5612006996495
+case	iban	false	NO5712006996495
+case	iban	false	NO5612009696495
+case	iban	false	NO5612006996497
+case	iban	false	NO561200699649
+case	iban	false	NO56120069964951
+case	iban	false	NO0012006996495
+case	iban	false	NO56/2006996495
+case	iban	false	1E5612006996495
+case	iban	false	NO56
+case	iban	false	NO4511510916165306446956903
+case	iban	true	MT02KKWO79373690JR8513783779742
+case	iban	true	MT02 KKWO 7937 3690 JR85 1378 3779 742
+case	iban	false	MT02-KKWO-7937-3690-JR85-1378-3779-742
+case	iban	true	 MT02KKWO79373690JR8513783779742 
+case	iban	false	mt02kkwo79373690jr8513783779742
+case	iban	false	mt02KKWO79373690JR8513783779742
+case	iban	false	MT03KKWO79373690JR8513783779742
+case	iban	false	MT02KKWO79373690JR8517383779742
+case	iban	false	MT02KKWO79373690JR8513783779747
+case	iban	false	MT02KKWO79373690JR851378377974
+case	iban	false	MT02KKWO79373690JR85137837797420
+case	iban	false	MT00KKWO79373690JR8513783779742
+case	iban	false	MT02KKWOÄ9373690JR8513783779742
+case	iban	false	XX02KKWO79373690JR8513783779742
+case	iban	false	MT02
+case	iban	false	MT982221144913801640833641822693
+case	iban	true	LC93YQNU722472535684765599419387
+case	iban	true	LC93 YQNU 7224 7253 5684 7655 9941 9387
+case	iban	true	LC93  YQNU  7224  7253  5684  7655  9941  9387
+case	iban	true	 LC93YQNU722472535684765599419387 
+case	iban	false	lc93yqnu722472535684765599419387
+case	iban	false	lc93YQNU722472535684765599419387
+case	iban	false	LC94YQNU722472535684765599419387
+case	iban	false	LC93YQNU724272535684765599419387
+case	iban	false	LC93YQNU722472535684765599419383
+case	iban	false	LC93YQNU72247253568476559941938
+case	iban	false	LC93YQNU7224725356847655994193873
+case	iban	false	LC00YQNU722472535684765599419387
+case	iban	false	LC93YQNUx22472535684765599419387
+case	iban	false	de93YQNU722472535684765599419387
+case	iban	false	LC93
+case	iban	false	LC57822
+case	iban	true	PL75117937147120391537348231
+case	iban	true	PL75 1179 3714 7120 3915 3734 8231
+case	iban	true	PL75\t1179\t3714\t7120\t3915\t3734\t8231
+case	iban	true	 PL75117937147120391537348231 
+case	iban	false	pl75117937147120391537348231
+case	iban	false	pl75117937147120391537348231
+case	iban	false	PL76117937147120391537348231
+case	iban	false	PL75117937417120391537348231
+case	iban	false	PL75117937147120391537348237
+case	iban	false	PL7511793714712039153734823
+case	iban	false	PL751179371471203915373482316
+case	iban	false	PL00117937147120391537348231
+case	iban	false	PL75x17937147120391537348231
+case	iban	false	D175117937147120391537348231
+case	iban	false	PL75
+case	iban	false	PL2509031587157127605375540397
+case	iban	true	DE32597558300405312948
+case	iban	true	DE32 5975 5830 0405 3129 48
+case	iban	true	DE32  5975  5830  0405  3129  48
+case	iban	true	 DE32597558300405312948 
+case	iban	false	de32597558300405312948
+case	iban	false	de32597558300405312948
+case	iban	false	DE33597558300405312948
+case	iban	true	DE32597558300405312948
+case	iban	false	DE32597558300405312947
+case	iban	false	DE3259755830040531294
+case	iban	false	DE325975583004053129480
+case	iban	false	DE00597558300405312948
+case	iban	false	DE32Ä97558300405312948
+case	iban	false	XX32597558300405312948
+case	iban	false	DE32
+case	iban	false	DE265222571
+case	iban	true	AT827519624040545479
+case	iban	true	AT82 7519 6240 4054 5479
+case	iban	false	AT82-7519-6240-4054-5479
+case	iban	true	 AT827519624040545479 
+case	iban	false	at827519624040545479
+case	iban	false	at827519624040545479
+case	iban	false	AT837519624040545479
+case	iban	false	AT827159624040545479
+case	iban	false	AT827519624040545477
+case	iban	false	AT82751962404054547
+case	iban	false	AT8275196240405454790
+case	iban	false	AT007519624040545479
+case	iban	false	AT82x519624040545479
+case	iban	false	1E827519624040545479
+case	iban	false	AT82
+case	iban	false	AT350155174970308220546158171245408035111
+case	iban	true	FR7690884543812336NFH179900
+case	iban	true	FR76 9088 4543 8123 36NF H179 900
+case	iban	true	FR76 9088 4543 8123 36NF H179 900
+case	iban	true	 FR7690884543812336NFH179900 
+case	iban	false	fr7690884543812336nfh179900
+case	iban	false	fr7690884543812336NFH179900
+case	iban	false	FR7790884543812336NFH179900
+case	iban	false	FR7690884543812336FNH179900
+case	iban	false	FR7690884543812336NFH179907
+case	iban	true	FR7690884543812336NFH17990
+case	iban	false	FR7690884543812336NFH1799001
+case	iban	false	FR0090884543812336NFH179900
+case	iban	false	FR76/0884543812336NFH179900
+case	iban	false	1E7690884543812336NFH179900
+case	iban	true	FR76
+case	iban	false	FR1633285
+case	iban	true	GB23VMAY62942598734677
+case	iban	true	GB23 VMAY 6294 2598 7346 77
+case	iban	true	GB23  VMAY  6294  2598  7346  77
+case	iban	true	 GB23VMAY62942598734677 
+case	iban	false	gb23vmay62942598734677
+case	iban	false	gb23VMAY62942598734677
+case	iban	false	GB24VMAY62942598734677
+case	iban	false	GB23VMAY62942589734677
+case	iban	false	GB23VMAY62942598734673
+case	iban	false	GB23VMAY6294259873467
+case	iban	false	GB23VMAY629425987346772
+case	iban	false	GB00VMAY62942598734677
+case	iban	false	GB23VMAY02942598734677
+case	iban	false	de23VMAY62942598734677
+case	iban	false	GB23
+case	iban	false	GB22414219621586026250999562129015
+case	slack	false	 23.0 	22.9900	0.005
+case	slack	false	8148.7991	8148.8491	-0.01
+case	slack	false	2.4	2.3960	0
+case	slack	true	-2416	-2416.0300	0.05
+case	slack	true	-16.1267	-16.1267	0
+case	slack	true	46.8	46.7800	0.05
+case	slack	false	11118.05	11118.0100	0
+case	slack	true	59.21	59.2060	0.005
+case	slack	true	-324	-323.9900	0.05
+case	slack	false	04338.5	4338.4960	-0.01
+case	slack	false	 -2.9602 	-2.9542	0
+case	slack	true	-3511.8041	-3511.7941	1
+case	slack	false	9	9.0000	-0.01
+case	slack	false	92.0653	92.1153	0.02
+case	slack	false	+238.3881	238.3981	0
+case	slack	false	-6797.7721	-6797.7701	0
+case	slack	false	703	703.0500	0.02
+case	slack	true	37644.9707	37644.9607	0.05
+case	slack	false	-6	-5.9400	0
+case	slack	true	12.6	12.6030	0.005
+case	slack	true	+921.9	921.9030	0.01
+case	slack	false	-874.8181	-874.8681	0.01
+case	slack	false	1617	1617.0100	-0.01
+case	slack	false	+89535.33	89535.3900	0.01
+case	slack	true	8.3354	8.2854	1
+case	slack	true	2	1.9980	0.005
+case	slack	true	-47.2	-47.2060	1
+case	slack	true	6	5.9700	0.05
+case	slack	false	.4	0.4400	0.01
+case	slack	false	14078.28	14078.2200	0.005
+case	slack	false	55.3	55.2900	-0.01
+case	slack	true	0.25	0.2300	1
+case	slack	true	.12	0.1250	0.005
+case	slack	false	.351	0.3520	-0.01
+case	slack	false	+52.4	52.4200	0.01
+case	slack	true	13.979	13.9830	0.01
+case	slack	false	+93838.0536	93838.0506	0
+case	slack	false	-3437.45	-3437.5000	-0.01
+case	slack	true	+8306.0631	8306.0621	1
+case	slack	false	+422.66	422.7100	-0.01
+case	slack	false	741.2	741.2400	-0.01
+case	slack	false	+979.3599	979.4199	0.005
+case	slack	true	.0	0.0000	0.05
+case	slack	false	2.8	2.8600	0.05
+case	slack	true	+78.983	78.9870	0.02
+case	slack	false	1058	1057.9700	-0.01
+case	slack	true	714	713.9990	0.02
+case	slack	true	69.550	69.5490	1
+case	slack	true	671.67	671.6680	0.01
+case	slack	true	 3.8709 	3.8749	1
+case	slack	false	4.671	4.7210	0.005
+case	slack	false	 096.261 	96.2210	0
+case	slack	true	-4	-4.0000	1
+case	slack	true	1.8	1.8030	1
+case	slack	true	 82257.8 	82257.8000	0.05
+case	slack	false	801.224	801.2440	0
+case	slack	false	97.4530	97.4030	-0.01
+case	slack	true	+1.3497	1.3497	0.005
+case	slack	true	.213	0.2110	1
+case	slack	true	 2.2 	2.2000	0
+case	slack	true	 -605.5815 	-605.6315	0.05
+case	slack	true	24.992	24.9940	0.05
+case	slack	false	776	775.9600	0.01
+case	slack	false	43.1	43.0900	0
+case	slack	false	7.9	7.8900	0
+case	slack	true	+2.564	2.5610	1
+case	slack	false	57.1	57.0900	0
+case	slack	false	9.6	9.6010	-0.01
+case	slack	true	-2271.0	-2271.0300	0.05
+case	slack	true	+8	8.0500	0.05
+case	slack	true	5.8656	5.8596	0.02
+case	slack	true	 2.63 	2.6600	1
+case	slack	false	+588.774	588.7440	0.02
+case	slack	true	5	5.0100	0.01
+case	slack	false	.398	0.4480	-0.01
+case	slack	true	 +329.06 	329.0630	0.05
+case	slack	true	14496.2742	14496.2342	0.05
+case	slack	false	+82.437	82.4570	0
+case	slack	false	-7.319	-7.3290	0.005
+case	slack	false	0	0.0400	0.02
+case	slack	true	119.2855	119.2845	0.01
+case	slack	true	-511.3841	-511.3831	0.02
+case	slack	false	5.13	5.1320	-0.01
+case	slack	false	31375.28	31375.2300	0.02
+case	slack	false	+46.3	46.3400	-0.01
+case	slack	true	52567.0217	52567.0187	0.005
+case	slack	true	.45	0.4530	0.01
+case	slack	true	+38.60	38.5940	0.02
+case	slack	true	642.93	642.9800	1
+case	slack	false	+750.819	750.7690	0
+case	slack	false	21667.2342	21667.2942	0.01
+case	slack	true	2.29	2.2870	0.05
+case	slack	false	.7	0.6900	-0.01
+case	slack	true	80618	80617.9600	1
+case	slack	true	23	22.9700	1
+case	slack	false	80.711	80.7210	0.005
+case	slack	false	1	0.9400	0.02
+case	slack	false	0065.152	65.1720	-0.01
+case	slack	true	09599	9598.9940	0.02
+case	slack	false	1415.3424	1415.3724	0.01
+case	slack	true	+38762.057	38762.0540	0.005
+case	slack	false	 40.53 	40.4700	0.01
+case	slack	false	 178.1 	178.0700	0.005
+case	slack	false	.0058	0.0558	0.005
+case	slack	false	.61	0.6130	0
+case	slack	false	335.9601	335.9001	-0.01
+case	slack	false	3.9010	3.8610	0
+case	slack	false	876.3	876.3500	0.01
+case	slack	false	-8.5852	-8.5252	0.01
+case	slack	true	.76	0.7000	1
+case	slack	false	1	0.9400	0
+case	slack	false	67864.172	67864.1720	-0.01
+case	slack	true	2.19	2.1600	0.05
+case	slack	true	.4	0.4300	0.05
+case	slack	false	 -9648.232 	-9648.2360	-0.01
+case	slack	true	-.713	-0.7120	0.05
+case	slack	true	-1237	-1237.0060	0.02
+case	slack	true	-.9	-0.8900	0.05
+case	slack	false	98227.4	98227.4010	0
+case	slack	true	2.3	2.3000	1
+case	slack	true	-64	-64.0300	1
+case	slack	true	+6611.85	6611.8460	1
+case	slack	true	-41	-40.9700	1
+case	slack	false	30.678	30.7280	0.02
+case	slack	true	 -515.90 	-515.8970	0.005
+case	slack	true	-6926.2559	-6926.2569	1
+case	slack	true	+33.585	33.5800	1
+case	slack	true	384.948	384.9450	1
+case	slack	true	9288.300	9288.2500	0.05
+case	slack	false	-7.9378	-7.9978	0.005
+case	slack	false	21304.3984	21304.4184	0.005
+case	slack	false	7	7.0500	0
+case	slack	false	-4.3421	-4.3421	-0.01
+case	slack	true	+827.855	827.8520	1
+case	slack	false	 84681.336 	84681.3300	-0.01
+case	slack	true	12722	12721.9970	1
+case	slack	true	+48596.536	48596.5410	0.05
+case	slack	false	-8.047	-8.0770	0.02
+case	slack	false	+8316.8291	8316.8791	0.02
+case	slack	true	1	1.0500	0.05
+case	slack	false	-19.10	-19.0700	0.01
+case	slack	false	7.36	7.3200	0.01
+case	slack	false	71286	71286.0200	0
+case	slack	false	-57.39	-57.3700	0
+case	slack	false	67182.4	67182.4400	0
+case	slack	true	17825.5	17825.5000	0.02
+case	slack	false	920.19	920.1300	-0.01
+case	slack	true	+8014	8014.0000	0.02
+case	slack	false	16.1743	16.1943	0.01
+case	slack	false	5607.1929	5607.1909	-0.01
+case	slack	true	 +8703.7269 	8703.7239	1
+case	slack	true	122	122.0600	1
+case	slack	true	0.292	0.2960	1
+case	slack	true	6.00	5.9940	0.02
+case	slack	true	9.008	8.9980	0.05
+case	slack	false	4240.69	4240.7200	0.005
+case	slack	false	46799.078	46799.0280	-0.01
+case	slack	false	39.2	39.1500	0.005
+case	slack	false	-10.1	-10.0700	0
+case	slack	true	52.757	52.7550	0.05
+case	slack	false	5513.18	5513.1830	0
+case	slack	true	+3	3.0050	1
+case	slack	false	1109	1109.0050	0
+case	slack	false	-9.9	-9.9400	0.02
+case	slack	false	-3877	-3877.0100	0.005
+case	slack	false	9.0562	9.0662	-0.01
+case	slack	true	 0814.4 	814.4100	0.02
+case	slack	false	.83	0.8900	0.02
+case	slack	false	5257.4617	5257.4717	-0.01
+case	slack	false	 7.7991 	7.8591	0.05
+case	slack	false	5	4.9400	0.05
+case	slack	true	+.33	0.3400	0.02
+case	slack	true	46924.7447	46924.7397	0.02
+case	slack	true	+7662	7661.9990	0.05
+case	slack	true	676.5806	676.5836	0.05
+case	slack	false	897.7804	897.7604	-0.01
+case	slack	false	-539.1	-539.1300	0.01
+case	slack	false	18309.114	18309.1340	0
+case	slack	true	 06.205 	6.2080	0.05
+case	slack	false	1403.2	1403.1980	-0.01
+case	slack	false	-6130	-6129.9700	0.005
+case	slack	true	82720.715	82720.7100	0.01
+case	slack	false	25682.001	25682.0610	0
+case	slack	false	 -192.1 	-192.0950	-0.01
+case	slack	true	+35070.790	35070.7900	0.02
+case	slack	false	0094.5	94.4500	0.02
+case	slack	true	7007.394	7007.4040	0.02
+case	slack	false	 76.435 	76.4450	-0.01
+case	slack	false	55.605	55.5950	-0.01
+case	slack	true	+0989.05	989.0530	1
+case	slack	false	-02.5972	-2.6572	-0.01
+case	slack	true	72.16	72.2100	0.05
+case	slack	false	+9.454	9.4570	0
+case	slack	false	63806.1657	63806.1597	0
+case	slack	false	+3223	3222.9500	0.005
+case	slack	false	7	7.0000	-0.01
+case	slack	true	5227	5227.0400	1
+case	slack	false	565.3734	565.3534	0.01
+case	slack	true	12.9083	12.9023	0.01
+case	slack	true	+48.3	48.3000	0.02
+case	slack	false	+1683.7	1683.6900	0.005
+case	slack	true	+7049.606	7049.6040	1
+case	slack	true	+24.608	24.6130	0.02
+case	slack	true	 +120.7376 	120.7406	0.02
+case	slack	false	-7.170	-7.2000	0.01
+case	slack	true	 0.27 	0.3200	0.05
+case	slack	true	+7.553	7.5550	0.005
+case	slack	true	 -84.932 	-84.9220	1
+case	slack	true	70598.79	70598.7500	0.05
+case	slack	false	09.2	9.1400	0.02
+case	slack	false	02514.59	2514.5700	-0.01
+case	slack	true	4045.7237	4045.7137	1
+case	slack	false	-77457.0000	-77456.9500	0.005
+case	slack	false	 614.56 	614.5400	-0.01
+case	slack	true	.977	0.9740	0.005
+case	slack	false	0.730	0.7320	-0.01
+case	slack	true	6.69	6.6860	1
+case	slack	false	-923.69	-923.6600	0.02
+case	slack	true	.721	0.6710	0.05
+case	slack	true	7.3	7.3200	0.02
+case	slack	false	108.861	108.9210	0.05
+case	slack	false	+3.5	3.5200	-0.01
+case	slack	false	.644	0.6410	0
+case	slack	true	+37166.272	37166.3020	0.05
+case	slack	true	-16.8	-16.7960	1
+case	slack	false	 +840.916 	840.9560	0.02
+case	slack	false	.525	0.5230	-0.01
+case	slack	false	82	82.0500	0.01
+case	slack	false	78	77.9600	-0.01
+case	slack	true	 +891.8 	891.7700	1
+case	slack	true	-452.26	-452.2650	0.005
+case	slack	false	4.922	4.9420	0
+case	slack	true	8523.47	8523.4700	0.01
+case	slack	true	-.983	-0.9830	0.01
+case	slack	false	-05	-4.9600	0
+case	slack	true	09664.0166	9664.0106	0.01
+case	slack	false	+1545.38	1545.3300	0
+case	slack	false	2.3	2.3500	-0.01
+case	slack	false	8309.713	8309.7230	-0.01
+case	slack	false	-83.825	-83.8250	-0.01
+case	slack	false	.84	0.8360	-0.01
+case	slack	true	 610.86 	610.8500	0.02
+case	slack	true	90513.038	90513.0180	0.02
+case	slack	true	.8	0.7980	0.02
+case	slack	false	+4371.2309	4371.2709	0
+case	slack	false	6778	6778.0100	0.005
+case	slack	false	+.66	0.6900	-0.01
+case	slack	true	375.639	375.6390	0.02
+case	slack	false	+10.4	10.3400	0.02
+case	slack	false	40342.3765	40342.3165	-0.01
+case	slack	false	-52174	-52174.0030	-0.01
+case	slack	false	4	4.0600	0.02
+case	slack	true	17434.3963	17434.3563	1
+case	slack	false	 007.8 	7.7900	0.005
+case	slack	false	+809.121	809.1710	0
+case	slack	true	387.30	387.3010	0.05
+case	slack	true	3	3.0300	1
+case	slack	false	-43378.1	-43378.0700	0.02
+case	slack	true	+.5454	0.4954	1
+case	slack	false	+78010	78010.0400	0.005
+case	slack	true	+17.4	17.3940	0.02
+case	slack	false	-70.673	-70.6330	0.005
+case	slack	true	-2.6440	-2.6410	0.02
+case	slack	false	1.8	1.8300	0.02
+case	slack	false	+8117.276	8117.2560	0.005
+case	slack	false	69.4111	69.3911	0.01
+case	slack	true	+4.6	4.6100	1
+case	slack	false	+04332.8	4332.7970	0
+case	slack	true	-4.2564	-4.2624	0.01
+case	slack	true	.5	0.5000	0
+case	slack	false	12103.17	12103.2300	0.005
+case	slack	true	23166	23165.9800	1
+case	slack	true	 73.88 	73.8830	0.05
+case	slack	true	4.496	4.5460	0.05
+case	slack	false	+9.8	9.7700	0.02
+case	slack	false	 -9.356 	-9.3660	0.005
+case	slack	false	92998	92998.0200	-0.01
+case	slack	false	+8	7.9990	0
+case	slack	true	-26.9	-26.8600	1
+case	slack	false	0.2	0.1800	-0.01
+case	slack	false	 -92.4715 	-92.4115	0.01
+case	slack	true	7.610	7.5900	0.02
+case	slack	false	717	716.9800	0.01
+case	slack	false	00013.3985	13.3385	0.05
+case	slack	false	93	92.9800	0.01
+case	slack	true	 43007.3 	43007.3000	0
+case	slack	false	-33.4	-33.4300	0.02
+case	slack	true	4	4.0060	0.05
+case	slack	true	+7498.14	7498.1440	0.01
+case	slack	false	-726.8	-726.7400	0.005
+case	slack	false	3239.441	3239.4610	0.005
+case	slack	true	258.6	258.6500	0.05
+case	slack	true	+1490.419	1490.4190	0.005
+case	slack	false	91.4	91.4100	-0.01
+case	slack	true	-1644.05	-1644.0550	0.02
+case	slack	true	 1.2316 	1.2816	0.05
+case	slack	false	.0236	-0.0164	0
+case	slack	false	.0	-0.0500	0.02
+case	slack	true	26586.99	26586.9940	1
+case	slack	true	059.9256	59.9286	0.01
+case	slack	true	 8074.3153 	8074.3253	0.01
+case	slack	true	 8074.3153 	8074.3053	0.01
+case	slack	false	 8074.3153 	8074.3263	0.01
+case	slack	false	 8074.3153 	8074.3043	0.01
+case	slack	true	005.02	5.0400	0.02
+case	slack	true	005.02	5.0000	0.02
+case	slack	false	005.02	5.0410	0.02
+case	slack	false	005.02	4.9990	0.02
+case	slack	true	-78	-77.5000	0.5
+case	slack	true	-78	-78.5000	0.5
+case	slack	false	-78	-77.4990	0.5
+case	slack	false	-78	-78.5010	0.5
+case	slack	true	62979.8937	3.15	123456789012345678901234567890.123456789
+case	slack	error FORG0001	-5	-16038.00	NaN
+case	slack	error FORG0001	94223	8.31	NaN
+case	slack	error FORG0001	+-1	+7.1102	233.914
+case	slack	error FORG0001	2517.38	abc	-.590
+case	slack	false	-.8522	-951	-0
+case	slack	error FORG0001	+66500.3267	 	.69
+case	slack	error FORG0001	32	-334.96	 
+case	slack	false	736.7659	5.	.97
+case	slack	error FORG0001	70917.4201	١٢	3727
+case	slack	error FORG0001	1,5	-26.5	-69.18
+case	slack	error FORG0001	1 2	8.632	9.1084
+case	slack	true	0	5.	55445.809
+case	slack	error FORG0001	714.027		914.9
+case	slack	false	+0	 16986.7239 	+.5
+case	slack	error FORG0001	INF	+80	+999.4477
+case	slack	false	+.808	2216.5411	-0
+case	slack	error FORG0001	-2.9521	INF	94.7
+case	slack	error FORG0001	-26240.2		6
+case	slack	error FORG0001	+2034	2997.9	١٢
+case	slack	error FORG0001	+.55	 48469.5 	1 2
+case	slack	error FORG0001	9.97	 	+55638.14
+case	slack	error FORG0001	+0079	NaN	+120
+case	slack	error FORG0001	١٢	-4804.73	-50727.9
+case	slack	error FORG0001	+86.599	406.7	+-1
+case	slack	false	2.8	 3386.549 	+.5
+case	slack	error FORG0001	86.6405	+.473	-INF
+case	slack	error FORG0001	97339.482	1 2	12.82
+case	slack	error FORG0001	62.16	1 2	.014
+case	slack	error FORG0001	 	 2523.391 	 90723.5184 
+case	slack	true	+.5	-093.864	902.53
+case	slack	true	00012.3400	3531.893	+53792.4
+case	slack	true	-8.56	+.5	+6528
+case	slack	false	-0	6184.7775	83.662
+case	slack	error FORG0001	+9003.2	1e2	-94.59
+case	slack	true	-0	.22	.2532
+case	slack	error FORG0001	-145	+344	+-1
+case	slack	false	743	+.516	+.5
+case	slack	false	+36	1.95	-0
+case	slack	error FORG0001	87090	058.42	INF
+case	slack	error FORG0001	1e2	-968	-5.166
+case	slack	error FORG0001	-9	-1392.7	1E-2
+case	slack	false	0.000000000000000000000000001	27550	0.497
+case	slack	error FORG0001	895.90	 5.756 	1E-2
+case	slack	error FORG0001	1,5	6528	7770.2555
+case	slack	false	37608.49	0.000000000000000000000000001	 8723.375 
+case	slack	error FORG0001	 -43151.0876 	 	-.2
+case	slack	error FORG0001	32	.427	0x10
+case	slack	false	 5439.92 	8	+.5
+case	slack	error FORG0001	+22801.0201	-INF	03025.1258
+case	slack	false	-301.29	5.	-3714.9
+case	slack	error FORG0001	-1325.6373	.4	NaN
+case	slack	false	915	+1826.65	-0
+case	slack	error FORG0001	 	 +284.7 	-0938.970
+case	slack	false	123456789012345678901234567890.123456789	10377	 46349.94 
+case	slack	false	.5	798	-83197.773
+case	slack	false	-94	-2271.959	0.000000000000000000000000001
+case	slack	error FORG0001	 +6590.7002 	82930.9	
+case	slack	true	0.18	.5	+689.35
+case	slack	error FORG0001	INF	5468	-2.899
+case	slack	false	00012.3400	3265.765	8
+case	slack	error FORG0001	+0.646	828.08	١٢
+case	slack	error FORG0001	0.75	-941.537	abc
+case	slack	error FORG0001	0x10	 -6011.015 	+2.284
+case	slack	error FORG0001	810.9	1e2	259.42
+case	slack	error FORG0001	+-1	 842.9177 	551.9
+case	slack	error FORG0001	31.40	1e2	.0
+case	slack	false	-20222	+87985	00012.3400
+case	slack	error FORG0001	-INF	-44.9760	1.2
+case	slack	error FORG0001	 2.7804 	NaN	+901.40
+case	slack	false	34	5.	3.66
+case	slack	error FORG0001	-.9729	+081.39	INF
+case	slack	error FORG0001	02923.4938	abc	+385.34
+case	slack	error FORG0001	-5084.4	 	 +60785.280 
+case	slack	false	.5	+47246.3	14462.2165
+case	slack	error FORG0001	.78	NaN	.8693
+case	slack	error FORG0001	315.9048	01528.6221	abc
+case	slack	false	62414.519	5.	-72928.77
+case	slack	error FORG0001	028	1e2	+60.537
+case	slack	error FORG0001	1e2	88.3	-50.80
+case	slack	true	06.79	00012.3400	34390.91
+case	slack	error FORG0001	+38.9033	+.0706	NaN
+case	slack	false	+.5	84.91	 +12.71 
+case	slack	error FORG0001	+.89	-INF	58
+case	slack	false	8779.7746	9825.6	5.
+case	slack	false	-49574.0	5.	88
+case	slack	error FORG0001	82464.3	NaN	244.1
+case	slack	error FORG0001	14919.1508	80138	
+case	zero	0
+case	zero	0
+case	zero	0.041	.041
+case	zero	44.2	+44.2
+case	zero	78362.85	78362.85
+case	zero	802	802
+case	zero	18050.052	+18050.052
+case	zero	324.1	324.1
+case	zero	-50.2506	-050.2506
+case	zero	131.5	 +131.5 
+case	zero	56.6322	56.6322
+case	zero	791.5414	+791.5414
+case	zero	0.6471	.6471
+case	zero	4.283	+004.283
+case	zero	461.7619	461.7619
+case	zero	615	615
+case	zero	5	5
+case	zero	65.8091	65.8091
+case	zero	724.7	+724.7
+case	zero	-59.2	-59.2
+case	zero	8.93	+8.93
+case	zero	802	802
+case	zero	5	5
+case	zero	-6031.1901	-6031.1901
+case	zero	1910.4293	1910.4293
+case	zero	-7462.533	-7462.533
+case	zero	15911.834	15911.834
+case	zero	8.5551	8.5551
+case	zero	0.194	+.194
+case	zero	5.8851	 5.8851 
+case	zero	34.2	34.2
+case	zero	-1	-1
+case	zero	9957.4674	 9957.4674 
+case	zero	3289.6	03289.6
+case	zero	85.34	85.340
+case	zero	6626.2379	6626.2379
+case	zero	-711.2	-711.2
+case	zero	-2597.837	-2597.837
+case	zero	912.678	912.6780
+case	zero	564.417	 564.4170 
+case	zero	error FORG0001	
+case	zero	error FORG0001	 
+case	zero	error FORG0001	abc
+case	zero	error FORG0001	1e2
+case	zero	error FORG0001	NaN
+case	zero	0	-0
+case	zero	5	5.
+case	zero	0.5	.5
+case	zero	3.1	 3.10 
+case	zero	error FORG0001	١
+case	zero	error XPTY0004	+936.0	43.517
+case	zero	error XPTY0004	500.4903	.78
+case	zero	error XPTY0004	-1.0950	9.9046
+case	zero	error XPTY0004	-6.7	04
+case	zero	error XPTY0004	9.537	7570.4679
+case	zero	error XPTY0004	2730.075	-60081.60
+case	zero	error XPTY0004	-981	9
+case	zero	error XPTY0004	 +45.245 	-7293.1
+case	zero	error XPTY0004	.4	-5
+case	zero	error XPTY0004	 +2929.93 	26560

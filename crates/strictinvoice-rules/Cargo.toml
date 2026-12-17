@@ -29,5 +29,9 @@ harness = false
 name = "official_cii_rules"
 harness = false
 
+[[test]]
+name = "official_functions"
+harness = false
+
 [lints]
 workspace = true

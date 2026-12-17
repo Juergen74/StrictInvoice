@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use strictinvoice_xml::{Document, Name, Node, NodeKind};
-use strictinvoice_xpath::{Budget, Cache, DynamicContext, EvaluationError, Value};
+use strictinvoice_xpath::{Budget, Cache, DynamicContext, EvaluationError, Functions, Value};
 
 use super::compile::collapse;
 use super::{Check, Part, Rule, Schematron, Severity};
@@ -215,6 +215,7 @@ pub(super) fn run_within<'a>(
 
     let mut runner = Runner {
         lists: &lists,
+        functions: &schematron.functions,
         budget: &budget,
         cache: &cache,
         globals: Vec::new(),
@@ -259,6 +260,7 @@ pub(super) fn run_within<'a>(
 
 struct Runner<'a, 'r> {
     lists: &'r BTreeMap<String, Document<'r>>,
+    functions: &'r Functions,
     budget: &'r Budget,
     /// Parts of tests that are the same for every element of this invoice.
     cache: &'r Cache<'r>,
@@ -402,6 +404,7 @@ impl<'a: 'r, 'r> Runner<'a, 'r> {
             documents: self.lists,
             budget: self.budget,
             cache: Some(self.cache),
+            functions: Some(self.functions),
         }
     }
 
@@ -515,6 +518,7 @@ impl From<EvaluationError> for GapReason {
         match error {
             EvaluationError::Dynamic { code, message } => Self::DynamicError(code, message),
             EvaluationError::LimitReached(limit) => Self::LimitReached(limit),
+            EvaluationError::Unsupported(_) => Self::Unsupported,
         }
     }
 }

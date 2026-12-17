@@ -6,14 +6,16 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::rc::Rc;
 
-use bigdecimal::BigDecimal;
+use bigdecimal::{BigDecimal, ToPrimitive};
 use strictinvoice_xml::{Document, Name, Node, NodeKind};
 
 use crate::ast::{
-    Axis, Binder, Comparison, Expr, Function, NodeTest, Predicate, SomeEqual, Start, Step,
+    Axis, Binder, Comparison, Expr, Function, NodeTest, Predicate, SomeEqual, Start, Step, UserCall,
 };
+use crate::function::{self, Instruction, VariableValue};
+use crate::pattern::Pattern;
 use crate::value::{self, Item, Value};
-use crate::{EvaluationError, MAX_ITEMS};
+use crate::{EvaluationError, Functions, MAX_CALLS, MAX_ITEMS};
 
 type Result<T> = std::result::Result<T, EvaluationError>;
 
@@ -30,6 +32,9 @@ pub struct DynamicContext<'v, 'a> {
     /// Results that are the same for all evaluations on the same documents.
     /// Without it, everything is evaluated each time.
     pub cache: Option<&'v Cache<'a>>,
+    /// The functions that were known when compiling. Their bodies see the
+    /// first variables as their globals.
+    pub functions: Option<&'a Functions>,
 }
 
 /// Results of the parts of expressions that do not depend on the context item
@@ -42,6 +47,8 @@ pub struct Cache<'a> {
     /// For each lookup: the positions of the items by the text of their path.
     /// `None` if the value cannot be indexed.
     indexes: RefCell<HashMap<Key<'a>, Option<Rc<Index>>>>,
+    /// Regular expressions that were computed, by their text.
+    patterns: RefCell<HashMap<String, Rc<Pattern>>>,
     /// Items and index entries kept, which are limited like one sequence.
     size: Cell<usize>,
 }
@@ -123,9 +130,12 @@ fn evaluate_within<'a>(
 ) -> Result<Value<'a>> {
     let mut evaluator = Evaluator {
         variables: context.variables.iter().map(Cow::Borrowed).collect(),
+        outer: context.variables,
         documents: context.documents,
         budget: context.budget,
         cache: context.cache,
+        functions: context.functions,
+        calls: 0,
         max_items,
     };
     let items = evaluator.expr(expr, context.node.map(Item::Node).as_ref())?;
@@ -134,9 +144,15 @@ fn evaluate_within<'a>(
 
 struct Evaluator<'v, 'a> {
     variables: Vec<Cow<'v, Value<'a>>>,
+    /// The variables of the context, which start with the globals of the
+    /// functions.
+    outer: &'v [Value<'a>],
     documents: &'a BTreeMap<String, Document<'a>>,
     budget: &'v Budget,
     cache: Option<&'v Cache<'a>>,
+    functions: Option<&'a Functions>,
+    /// Calls of functions that have not returned.
+    calls: usize,
     /// Items of one sequence. Tests use a smaller value.
     max_items: usize,
 }
@@ -186,6 +202,14 @@ impl<'a> Evaluator<'_, 'a> {
                 Item::Boolean(value::value_pair(*comparison, &left, &right)?)
             }
             Expr::Bind(binder, values, _, body) => return self.bind(*binder, values, body, focus),
+            Expr::If(condition, then, otherwise) => {
+                let branch = if self.condition(condition, focus)? {
+                    then
+                } else {
+                    otherwise
+                };
+                return self.expr(branch, focus);
+            }
             Expr::CastAsBoolean(operand) => {
                 let operand = self.optional(operand, focus)?.ok_or_else(no_item)?;
                 Item::Boolean(operand.to_boolean()?)
@@ -358,7 +382,7 @@ impl<'a> Evaluator<'_, 'a> {
                 Err(EvaluationError::LimitReached(limit)) => {
                     return Err(EvaluationError::LimitReached(limit));
                 }
-                Err(EvaluationError::Dynamic { .. }) => {
+                Err(EvaluationError::Dynamic { .. } | EvaluationError::Unsupported(_)) => {
                     complete = false;
                     break;
                 }
@@ -559,7 +583,18 @@ impl<'a> Evaluator<'_, 'a> {
                 let item = index.and_then(|index| items.into_iter().nth(index));
                 Ok(item.into_iter().collect())
             }
+            Predicate::Last => Ok(items.into_iter().last().into_iter().collect()),
             Predicate::Condition(condition) => self.filter_by(items, condition),
+            Predicate::Value(value) => {
+                let mut kept = Vec::new();
+                for (index, item) in items.into_iter().enumerate() {
+                    let result = self.expr(value, Some(&item))?;
+                    if selects(result, index + 1)? {
+                        kept.push(item);
+                    }
+                }
+                Ok(kept)
+            }
         }
     }
 
@@ -600,7 +635,7 @@ impl<'a> Evaluator<'_, 'a> {
             }
             // The result of one forward step is in order already.
             let ordered = match step {
-                Step::Axis(Axis::Ancestor, ..) | Step::Expr(_) => false,
+                Step::Axis(Axis::Ancestor | Axis::PrecedingSibling, ..) | Step::Expr(_) => false,
                 Step::Axis(..) => current.len() == 1,
             };
             if !ordered {
@@ -620,7 +655,7 @@ impl<'a> Evaluator<'_, 'a> {
             if accepts(test, &node, axis) {
                 found.push(Item::Node(node));
             }
-            Ok(())
+            Ok::<(), EvaluationError>(())
         };
         match axis {
             Axis::Child => node.children().try_for_each(visit)?,
@@ -630,6 +665,14 @@ impl<'a> Evaluator<'_, 'a> {
                 std::iter::successors(node.parent(), Node::parent).try_for_each(visit)?;
             }
             Axis::DescendantOrSelf => node.descendants_or_self().try_for_each(&mut visit)?,
+            Axis::Itself => visit(node)?,
+            Axis::PrecedingSibling => {
+                // An attribute has no siblings.
+                let parent = node.parent().filter(|_| node.kind() != NodeKind::Attribute);
+                let siblings = parent.into_iter().flat_map(|parent| parent.children());
+                let before: Vec<_> = siblings.take_while(|sibling| *sibling != node).collect();
+                before.into_iter().rev().try_for_each(visit)?;
+            }
         }
         Ok(found)
     }
@@ -641,6 +684,103 @@ impl<'a> Evaluator<'_, 'a> {
         focus: Focus<'_, 'a>,
     ) -> Result<Vec<Item<'a>>> {
         let item = match (function, arguments) {
+            (Function::Boolean, [value]) => Item::Boolean(self.condition(value, focus)?),
+            (Function::DistinctValues, [items]) => return self.distinct(items, focus),
+            (Function::EndsWith, [text, part]) => {
+                let text = self.text(text, focus)?;
+                let part = self.text(part, focus)?;
+                Item::Boolean(text.ends_with(&*part))
+            }
+            (Function::StartsWith, [text, part]) => {
+                let text = self.text(text, focus)?;
+                let part = self.text(part, focus)?;
+                Item::Boolean(text.starts_with(&*part))
+            }
+            (Function::Integer, [value]) => {
+                let Some(item) = self.optional(value, focus)? else {
+                    return Ok(Vec::new());
+                };
+                Item::Integer(item.to_integer()?)
+            }
+            (Function::MatchesComputed, [text, pattern]) => {
+                let text = self.text(text, focus)?;
+                let pattern = self.text(pattern, focus)?;
+                Item::Boolean(self.pattern(&pattern)?.is_match(&text))
+            }
+            (Function::Name, arguments) => {
+                let item = match arguments {
+                    [] => Some(required(focus)?.clone()),
+                    _ => {
+                        let mut items = Vec::new();
+                        for argument in arguments {
+                            items = self.expr(argument, focus)?;
+                        }
+                        if items.len() > 1 {
+                            let message = format!("expected one node, found {}", items.len());
+                            return Err(EvaluationError::dynamic("XPTY0004", message));
+                        }
+                        items.pop()
+                    }
+                };
+                let name = match &item {
+                    None => "",
+                    Some(Item::Node(node)) => node.written_name().unwrap_or_default(),
+                    Some(_) => {
+                        let message = "name() needs a node";
+                        return Err(EvaluationError::dynamic("XPTY0004", message));
+                    }
+                };
+                Item::String(Cow::Borrowed(name))
+            }
+            (Function::Replace(pattern, replacement), [text]) => {
+                let text = self.text(text, focus)?;
+                if pattern.is_match("") {
+                    let message = "the pattern of replace matches the empty string";
+                    return Err(EvaluationError::dynamic("FORX0003", message));
+                }
+                let replaced = pattern.replace_all(&text, replacement).into_owned();
+                self.budget.spend(replaced.len())?;
+                Item::String(replaced.into())
+            }
+            (Function::String, arguments) => {
+                let item = match arguments {
+                    [] => Some(self.atom(required(focus)?.clone())?),
+                    _ => {
+                        let mut item = None;
+                        for argument in arguments {
+                            item = self.optional(argument, focus)?;
+                        }
+                        item
+                    }
+                };
+                let text = item.map_or(Cow::Borrowed(""), Item::into_text);
+                self.budget.spend(text.len())?;
+                Item::String(text)
+            }
+            (Function::StringJoin, [items, separator]) => {
+                let items = self.atoms(items, focus)?;
+                let separator = self.text(separator, focus)?;
+                let mut joined = String::new();
+                for (index, item) in items.into_iter().enumerate() {
+                    let text = item.expect_text()?;
+                    self.budget.spend(text.len() + separator.len())?;
+                    if index > 0 {
+                        joined.push_str(&separator);
+                    }
+                    joined.push_str(&text);
+                }
+                Item::String(joined.into())
+            }
+            (Function::StringToCodepoints, [text]) => {
+                let text = self.text(text, focus)?;
+                let mut codes = Vec::new();
+                for c in text.chars() {
+                    let code = Item::Integer(BigDecimal::from(u32::from(c)));
+                    self.append(&mut codes, vec![code])?;
+                }
+                return Ok(codes);
+            }
+            (Function::User(call), arguments) => return self.user(call, arguments, focus),
             (Function::Abs, [number]) => {
                 let number = self.number(number, focus)?;
                 return Ok(number.map(Item::abs).into_iter().collect());
@@ -717,12 +857,17 @@ impl<'a> Evaluator<'_, 'a> {
                 let length = self.text(text, focus)?.chars().count();
                 Item::Integer(BigDecimal::from(length as u64))
             }
-            (Function::Substring, [text, start, length]) => {
+            (Function::Substring, [text, start, length @ ..]) => {
                 let text = self.text(text, focus)?;
                 let start = self.number(start, focus)?.ok_or_else(no_item)?;
-                let length = self.number(length, focus)?.ok_or_else(no_item)?;
                 let start = rounded(start)?;
-                let end = start + rounded(length)?;
+                let end = match length {
+                    [length] => {
+                        let length = self.number(length, focus)?.ok_or_else(no_item)?;
+                        start + rounded(length)?
+                    }
+                    _ => f64::INFINITY,
+                };
                 let characters = (1..).map(f64::from as fn(u32) -> f64).zip(text.chars());
                 let kept = characters.filter(|(place, _)| *place >= start && *place < end);
                 Item::String(kept.map(|(_, c)| c).collect::<String>().into())
@@ -774,6 +919,161 @@ impl<'a> Evaluator<'_, 'a> {
         };
         Ok(vec![item])
     }
+}
+
+impl<'v, 'a> Evaluator<'v, 'a> {
+    /// `distinct-values`: the atomized items without those equal to an
+    /// earlier one, in order. Untyped text counts as a string, NaN equals NaN,
+    /// and values that cannot be compared are different.
+    fn distinct(&mut self, items: &'a Expr, focus: Focus<'_, 'a>) -> Result<Vec<Item<'a>>> {
+        let mut kept: Vec<Item<'a>> = Vec::new();
+        for item in self.atoms(items, focus)? {
+            self.budget.spend(kept.len())?;
+            let same = |other: &Item<'a>| match (&item, other) {
+                (Item::Double(a), Item::Double(b)) if a.is_nan() && b.is_nan() => true,
+                _ => value::value_pair(Comparison::Equal, &item, other).unwrap_or(false),
+            };
+            if !kept.iter().any(same) {
+                kept.push(item);
+            }
+        }
+        Ok(kept)
+    }
+
+    /// A regular expression that is known only now. It is compiled once for
+    /// each cache.
+    fn pattern(&self, source: &str) -> Result<Rc<Pattern>> {
+        if let Some(cache) = self.cache
+            && let Some(kept) = cache.patterns.borrow().get(source)
+        {
+            self.budget.spend(1)?;
+            return Ok(Rc::clone(kept));
+        }
+        self.budget.spend(source.len())?;
+        let pattern = Rc::new(Pattern::compile(source, 0).map_err(EvaluationError::from)?);
+        if let Some(cache) = self.cache
+            && cache.reserve(1)
+        {
+            let mut patterns = cache.patterns.borrow_mut();
+            patterns.insert(source.to_owned(), Rc::clone(&pattern));
+        }
+        Ok(pattern)
+    }
+
+    /// Calls a function of the rules. Its body sees the globals and the
+    /// arguments, but no context item.
+    fn user(
+        &mut self,
+        call: &'a UserCall,
+        arguments: &'a [Expr],
+        focus: Focus<'_, 'a>,
+    ) -> Result<Vec<Item<'a>>> {
+        let unknown = || {
+            let message = format!("the function {} has no compiled body", call.name);
+            EvaluationError::dynamic("XPST0017", message)
+        };
+        let functions = self.functions.ok_or_else(unknown)?;
+        let (params, result, body) = functions.get(call.index).ok_or_else(unknown)?;
+        let globals = self.outer.get(..functions.globals()).ok_or_else(|| {
+            EvaluationError::dynamic("XPDY0002", "a global variable has no value")
+        })?;
+        let mut frame: Vec<Cow<'v, Value<'a>>> = globals.iter().map(Cow::Borrowed).collect();
+        for (argument, param) in arguments.iter().zip(params) {
+            let items = self.expr(argument, focus)?;
+            let items = self.declared(param, items)?;
+            frame.push(Cow::Owned(Value { items }));
+        }
+        if self.calls >= MAX_CALLS {
+            return Err(EvaluationError::LimitReached("nesting of function calls"));
+        }
+        let outside = std::mem::replace(&mut self.variables, frame);
+        self.calls += 1;
+        let items = self.instructions(body);
+        self.calls -= 1;
+        self.variables = outside;
+        self.declared(&result, items?)
+    }
+
+    /// The items converted to a declared type. Atomizing is paid for.
+    fn declared(
+        &self,
+        declared: &function::SequenceType,
+        items: Vec<Item<'a>>,
+    ) -> Result<Vec<Item<'a>>> {
+        let items = if declared.atomizes() {
+            let atoms: Result<Vec<_>> = items.into_iter().map(|item| self.atom(item)).collect();
+            atoms?
+        } else {
+            items
+        };
+        declared.convert(items)
+    }
+
+    /// The items that the instructions give. Their variables are gone
+    /// afterwards.
+    fn instructions(&mut self, list: &'a [Instruction]) -> Result<Vec<Item<'a>>> {
+        let start = self.variables.len();
+        let result = self.run(list);
+        self.variables.truncate(start);
+        result
+    }
+
+    fn run(&mut self, list: &'a [Instruction]) -> Result<Vec<Item<'a>>> {
+        let mut items = Vec::new();
+        for instruction in list {
+            self.budget.spend(1)?;
+            match instruction {
+                Instruction::Variable(value, declared) => {
+                    let value = match value {
+                        VariableValue::Select(select) => self.expr(&select.plan, None)?,
+                        VariableValue::Content(content) => self.instructions(content)?,
+                        VariableValue::Text(text) => vec![function::text_item(text)],
+                    };
+                    let value = match declared {
+                        Some(declared) => self.declared(declared, value)?,
+                        None => value,
+                    };
+                    self.variables.push(Cow::Owned(Value { items: value }));
+                }
+                Instruction::Sequence(select) => {
+                    let more = self.expr(&select.plan, None)?;
+                    self.append(&mut items, more)?;
+                }
+                Instruction::Choose(branches, otherwise) => {
+                    let mut chosen = otherwise;
+                    for (test, content) in branches {
+                        if self.condition(&test.plan, None)? {
+                            chosen = content;
+                            break;
+                        }
+                    }
+                    let more = self.instructions(chosen)?;
+                    self.append(&mut items, more)?;
+                }
+            }
+        }
+        Ok(items)
+    }
+}
+
+/// Whether the value of a predicate selects the item at this position: a
+/// single number is compared with the position, anything else is a condition.
+pub(crate) fn selects(items: Vec<Item<'_>>, position: usize) -> Result<bool> {
+    match items.as_slice() {
+        [Item::Integer(number) | Item::Decimal(number)] => {
+            Ok(number.is_integer() && number.to_u64() == Some(position as u64))
+        }
+        [Item::Double(number)] => Ok(*number == position as f64),
+        _ => Value { items }.effective_boolean(),
+    }
+}
+
+/// Whether the value of a predicate is a position.
+pub(crate) fn is_position(value: &Value<'_>) -> bool {
+    matches!(
+        value.items.as_slice(),
+        [Item::Integer(_) | Item::Decimal(_) | Item::Double(_)]
+    )
 }
 
 /// A shared part may depend on the document of the context item.
@@ -848,6 +1148,11 @@ pub(crate) fn accepts(test: &NodeTest, node: &Node<'_, '_>, axis: Axis) -> bool 
     match test {
         NodeTest::AnyNode => true,
         NodeTest::AnyName => node.kind() == kind,
+        NodeTest::AnyLocal(namespace) => {
+            let name = node.name();
+            node.kind() == kind && name.is_some_and(|name| name.namespace == namespace.as_deref())
+        }
+        NodeTest::Text => node.kind() == NodeKind::Text,
         NodeTest::Name { namespace, local } => {
             let name = Name {
                 namespace: namespace.as_deref(),
@@ -869,6 +1174,7 @@ mod tests {
         let context = StaticContext {
             namespaces: &BTreeMap::new(),
             variables: &[],
+            functions: None,
         };
         let expression = Expression::compile(source, &context).unwrap();
         let documents = BTreeMap::new();
@@ -879,6 +1185,7 @@ mod tests {
             documents: &documents,
             budget: &budget,
             cache: None,
+            functions: None,
         };
         let result = evaluate_within(&expression.tree, &context, max_items);
         let count = result.map(|value| value.items.len());
