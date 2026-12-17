@@ -4,6 +4,9 @@
 //! package through Xerces and Saxon-HE and compares the outcome with a recorded
 //! baseline. The test `end_to_end` compares StrictInvoice with the same process,
 //! also for altered copies of the examples.
+//!
+//! For XRechnung it runs the KoSIT validator with the official configuration, as
+//! a comparison oracle, and records a compact baseline of its results.
 
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read};
@@ -18,8 +21,13 @@ pub const SAXON_VARIABLE: &str = "STRICTINVOICE_SAXON_DIR";
 pub const JAVA_VARIABLE: &str = "STRICTINVOICE_JAVA";
 
 mod compare;
+mod kosit;
 
 pub use compare::{Comparison, compare_altered};
+pub use kosit::{
+    CEN_VARIABLE, CONFIGURATION_VARIABLE, KositSetup, TESTSUITE_INVOICES, TESTSUITE_VARIABLE,
+    VALIDATOR_VARIABLE, kosit_baseline_path, kosit_problems,
+};
 
 const JARS: [&str; 3] = [
     "Saxon-HE-12.9.jar",

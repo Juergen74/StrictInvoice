@@ -32,7 +32,8 @@ limits are based on measurements, and four targets were fuzzed (M10).
 | Public API with EN 16931 (M8) | Implemented |
 | All five profiles (M9) | Implemented |
 | Hardening (M10) | Implemented |
-| XRechnung design review (M11) | Report written, awaiting review: [XRECHNUNG_REVIEW.md](XRECHNUNG_REVIEW.md). XRechnung itself is not implemented |
+| XRechnung design review (M11) | Report reviewed: [XRECHNUNG_REVIEW.md](XRECHNUNG_REVIEW.md) |
+| Official KoSIT baseline (M12) | Implemented, awaiting review. A development oracle only; StrictInvoice does not validate XRechnung yet |
 
 Status values: Implemented, Partial, Unsupported, Not yet implemented, Not
 applicable.
@@ -579,3 +580,23 @@ for each target is a bounded test, not a proof that there is no panic or hang.
 - The `validate` target with altered official rules. Rule files come from the
   package that the caller chooses.
 - Windows is tested in CI only. It was not run on a Windows machine here.
+
+## M12 in detail
+
+| Part | What exists and was tested |
+|---|---|
+| `tools/oracle-compare/java/KositRun.java` | Runs the KoSIT validator 1.6.3 through its Java API with the XRechnung configuration of 2026-08-31 on 60 official invoices and 19 altered copies made in memory |
+| `kosit-check`, `kosit-record`, `kosit-reports` | Compare with, write, or inspect the baseline; one command each |
+| [`kosit-xrechnung-2026-08-31.tsv`](../tools/oracle-compare/baseline/kosit-xrechnung-2026-08-31.tsv) | Hashes of the five supplied files, the 11 scenarios with their overrides, and for each invoice the guideline IDs, true matches, selected scenario, steps, processing errors, counts, assessment and recommendation, with each message's code and its level before and after the overrides |
+| Claims K1 to K9 | Checked on every run and, by a unit test, on the recorded file. Documented in [VALIDATION_REQUIREMENTS.md](VALIDATION_REQUIREMENTS.md), section 9 |
+| `kosit_baseline` | Runs the validator twice and compares both runs with the baseline. Without `STRICTINVOICE_KOSIT_VALIDATOR` it reports SKIPPED |
+
+The run takes about ten seconds. Complete reports are written only by
+`kosit-reports`, to a local folder outside the repository.
+
+### Not covered
+
+- A match expression that raises an error, and a dynamic error in the
+  XRechnung step. See VALIDATION_REQUIREMENTS.md, section 9.
+- The UBL scenarios.
+- The validator in CI. `kosit_baseline` reports SKIPPED there.
