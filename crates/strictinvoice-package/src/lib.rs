@@ -4,8 +4,12 @@
 //! entries, groups the rule files, code lists and schemas of each profile, and
 //! records versions and hashes. Nothing is written to disk. It never compiles
 //! rules or schemas: whether they can be used is decided elsewhere.
+//!
+//! [`Bundle::open`] reads an archive or folder whose files are not grouped,
+//! such as a KoSIT configuration or a release of Schematron rules.
 
 mod archive;
+mod bundle;
 mod discover;
 mod entries;
 mod error;
@@ -17,6 +21,7 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
 
+pub use bundle::Bundle;
 pub use discover::{Resource, ResourceGroup, Role};
 pub use error::{Hazard, LimitKind, Limits, PackageError};
 pub use hash::Sha256;

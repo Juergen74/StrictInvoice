@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use strictinvoice_package::{Package, ResourceGroup, Role};
+use strictinvoice_package::{Package, ResourceGroup, Role, Sha256};
 
-use crate::ProfileInfo;
+use crate::{KositProvenance, ProfileInfo};
 
 /// A version or date that the package states about itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +38,7 @@ pub struct PackageProvenance {
     release: VersionInfo,
     archive_sha256: Option<String>,
     unused_folders: Vec<String>,
+    kosit: Option<KositProvenance>,
 }
 
 impl PackageProvenance {
@@ -46,15 +47,36 @@ impl PackageProvenance {
             release: package.release.clone().into(),
             archive_sha256: package.archive_sha256.map(|hash| hash.to_string()),
             unused_folders: package.unused_folders.clone(),
+            kosit: None,
         }
     }
 
-    /// The release of the package, such as 2.5.2 for ZUGFeRD.
+    pub(crate) fn of_kosit(
+        release: VersionInfo,
+        archive_sha256: Option<String>,
+        kosit: KositProvenance,
+    ) -> Self {
+        Self {
+            release,
+            archive_sha256,
+            unused_folders: Vec::new(),
+            kosit: Some(kosit),
+        }
+    }
+
+    /// The three sources of a KoSIT configuration. `None` for a package.
+    pub fn kosit(&self) -> Option<&KositProvenance> {
+        self.kosit.as_ref()
+    }
+
+    /// The release of the package, such as 2.5.2 for ZUGFeRD. For a KoSIT
+    /// configuration, that of the configuration, such as 2026-08-31.
     pub fn release(&self) -> &VersionInfo {
         &self.release
     }
 
-    /// The hash of the ZIP file. A folder has none.
+    /// The hash of the ZIP file. A folder has none. For a KoSIT
+    /// configuration, that of the configuration.
     pub fn archive_sha256(&self) -> Option<&str> {
         self.archive_sha256.as_deref()
     }
@@ -95,6 +117,36 @@ impl ProfileProvenance {
             release_date: group.release_date.clone().into(),
             effective_date: group.effective_date.clone().into(),
             resource_set_sha256: group.sha256.to_string(),
+            resources: resources.collect(),
+        }
+    }
+
+    /// The files are given with path, name, role and SHA-256, in any order.
+    pub(crate) fn of_files(
+        schema_version: VersionInfo,
+        mut files: Vec<(String, String, ResourceRole, String)>,
+    ) -> Self {
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut list = String::new();
+        for (path, _, _, sha256) in &files {
+            list.push_str(&format!("{sha256}  {path}\n"));
+        }
+        let none = || VersionInfo::Unknown {
+            candidates: Vec::new(),
+        };
+        let resources = files
+            .into_iter()
+            .map(|(path, name, role, sha256)| Resource {
+                path,
+                name,
+                role,
+                sha256,
+            });
+        Self {
+            schema_version,
+            release_date: none(),
+            effective_date: none(),
+            resource_set_sha256: Sha256::of(list.as_bytes()).to_string(),
             resources: resources.collect(),
         }
     }

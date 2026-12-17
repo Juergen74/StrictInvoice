@@ -713,3 +713,18 @@ Not observed, and therefore **Specified** from the validator's code at most:
   record it as `6:error`.
 - A dynamic error in the XRechnung Schematron step.
 - The UBL scenarios. They are out of scope.
+
+### 9.1 StrictInvoice against the baseline (M16)
+
+`official_kosit` validates all 84 invoices with `validate_scenario` and compares
+the matched and the selected scenario, the findings by step, ID, level before
+and after the overrides and count, and the acceptance: `Valid` for KoSIT's
+accept. 80 are equal. The known differences:
+
+| Difference | Invoices | Why |
+|---|---|---|
+| Schema finding IDs | 3 (`xsd-*` copies) | StrictInvoice gives its own IDs such as `SI-XSD-UNEXPECTED-ELEMENT`, KoSIT the parser's codes. Both find an error in the schema step and reject; the test compares that |
+| Dynamic error (K5) | 1 (`guideline-two-unknown-then-cius`) | KoSIT drops all messages of the CEN step and rejects with `UNDEFINED`. StrictInvoice makes the one failing check (BR-01, `XPTY0004`) a gap, keeps the step's other results (CII-SR-009 and CII-SR-010 fail), and is `Invalid`. The XRechnung step equals KoSIT |
+
+The not-well-formed invoice compares by its XML step only, since KoSIT names
+the parser's error code.

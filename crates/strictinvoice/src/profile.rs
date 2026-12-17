@@ -3,12 +3,13 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
-use strictinvoice_package::{ResourceGroup, Role};
+use strictinvoice_package::{Bundle, ResourceGroup, Role, Sha256};
 use strictinvoice_rules::schematron::{Check, Rule, Schematron};
 use strictinvoice_rules::xsd::Schema;
 use strictinvoice_rules::{Problem, ProblemKind as Kind};
 
-use crate::{Position, ProfileProvenance};
+use crate::kosit::{CONFIGURATION_PREFIX, WrittenScenario, level_of};
+use crate::{Position, ProfileProvenance, ResourceRole, Severity};
 
 /// Characters of a line that a problem quotes.
 const MAX_EXCERPT: usize = 200;
@@ -73,10 +74,24 @@ struct Compiled {
     title: Option<String>,
     problems: Vec<ProfileProblem>,
     provenance: ProfileProvenance,
-    /// The path of the Schematron file, if there is one.
-    rule_file: String,
     schema: Option<Schema>,
-    schematron: Option<Schematron>,
+    /// In the order in which they run. `None` if one of them could not be
+    /// compiled at all.
+    rule_files: Option<Vec<RuleFile>>,
+    /// The level of a check by its ID, where the profile changes the one in
+    /// the rule file.
+    levels: BTreeMap<String, Severity>,
+    /// Whether it stands for no scenario of a KoSIT configuration.
+    is_fallback: bool,
+}
+
+/// A compiled Schematron file of a profile. Files run on their own: their
+/// patterns never pre-empt each other.
+#[derive(Debug, Clone)]
+pub(crate) struct RuleFile {
+    /// The path as provenance and problems show it.
+    pub(crate) path: String,
+    pub(crate) schematron: Arc<Schematron>,
 }
 
 /// What can be expected of a profile.
@@ -197,22 +212,39 @@ impl ProfileInfo {
         self.id() == id || self.aliases().contains(id)
     }
 
-    /// Both, or none.
-    pub(crate) fn engines(&self) -> Option<(&Schema, &Schematron)> {
-        Some((self.0.schema.as_ref()?, self.0.schematron.as_ref()?))
+    /// The schema and all rule files, or none.
+    pub(crate) fn engines(&self) -> Option<(&Schema, &[RuleFile])> {
+        Some((self.0.schema.as_ref()?, self.0.rule_files.as_deref()?))
     }
 
-    pub(crate) fn rule_file(&self) -> &str {
-        &self.0.rule_file
+    /// The path of a rule file.
+    pub(crate) fn rule_file(&self, file: usize) -> &str {
+        self.rule_files()
+            .get(file)
+            .map_or("", |it| it.path.as_str())
     }
 
-    /// The number is one of the rules.
-    pub(crate) fn rule(&self, number: usize) -> Option<&Rule> {
-        self.0.schematron.as_ref()?.rules().get(number)
+    pub(crate) fn rule_files(&self) -> &[RuleFile] {
+        self.0.rule_files.as_deref().unwrap_or_default()
     }
 
-    pub(crate) fn check(&self, rule: usize, number: usize) -> Option<&Check> {
-        self.rule(rule)?.checks.get(number)
+    /// The numbers are a rule file and one of its rules.
+    pub(crate) fn rule(&self, file: usize, number: usize) -> Option<&Rule> {
+        self.rule_files().get(file)?.schematron.rules().get(number)
+    }
+
+    pub(crate) fn check(&self, file: usize, rule: usize, number: usize) -> Option<&Check> {
+        self.rule(file, rule)?.checks.get(number)
+    }
+
+    pub(crate) fn is_fallback(&self) -> bool {
+        self.0.is_fallback
+    }
+
+    /// The level that the profile gives a check with this ID and this level in
+    /// its rule file.
+    pub(crate) fn level(&self, id: &str, original: Severity) -> Severity {
+        self.0.levels.get(id).copied().unwrap_or(original)
     }
 
     /// Compiles the files. What goes wrong becomes a problem of this profile.
@@ -279,6 +311,12 @@ impl ProfileInfo {
         let is_identified = !ids.is_empty();
         let rule_file = rule_files.first().map_or("", |name| provenance.path(name));
         let rule_file = rule_file.to_owned();
+        let rule_files = schematron.map(|schematron| {
+            vec![RuleFile {
+                path: rule_file.clone(),
+                schematron: Arc::new(schematron),
+            }]
+        });
         let place = match group.folder.as_str() {
             "" => rule_file.clone(),
             folder => folder.to_owned(),
@@ -291,9 +329,10 @@ impl ProfileInfo {
             title: group.title,
             problems,
             provenance,
-            rule_file,
             schema,
-            schematron,
+            rule_files,
+            levels: BTreeMap::new(),
+            is_fallback: false,
         }))
     }
 }
@@ -317,6 +356,113 @@ fn whole(kind: Kind) -> Problem {
         kind,
     }
 }
+
+/// The profile of a KoSIT scenario for CII invoices: the configuration's
+/// schema, the rule files of the releases in the order of its steps, and its
+/// custom levels.
+pub(crate) fn kosit(
+    scenario: &WrittenScenario,
+    schema_path: &str,
+    schema: Result<Schema, Vec<Problem>>,
+    schema_files: &BTreeMap<String, Vec<u8>>,
+    files: Vec<(String, RuleFile)>,
+    sources: &[(&str, &Bundle, &crate::VersionInfo)],
+) -> ProfileInfo {
+    let folder = schema_path.rsplit_once('/').map_or("", |it| it.0);
+    let mut resources = Vec::new();
+    for name in schema_files.keys() {
+        let path = format!("{CONFIGURATION_PREFIX}{folder}/{name}");
+        let sha256 = Sha256::of(&schema_files[name]).to_string();
+        resources.push((path, name.clone(), ResourceRole::Schema, sha256));
+    }
+    // All files of each release that a step uses: inclusions and code lists
+    // are among them.
+    let mut version = crate::VersionInfo::Unknown {
+        candidates: Vec::new(),
+    };
+    for (prefix, bundle, release) in sources {
+        if !files.iter().any(|(_, file)| file.path.starts_with(prefix)) {
+            continue;
+        }
+        version = (*release).clone();
+        for (path, bytes) in &bundle.files {
+            let path = format!("{prefix}{path}");
+            let role = match path.rsplit_once('.').map(|it| it.1) {
+                Some("sch") => ResourceRole::Schematron,
+                Some("xsd") => ResourceRole::Schema,
+                _ => ResourceRole::CodeList,
+            };
+            let sha256 = Sha256::of(bytes).to_string();
+            resources.push((path.clone(), path, role, sha256));
+        }
+    }
+    let provenance = ProfileProvenance::of_files(version, resources);
+
+    let mut problems = Vec::new();
+    let (schema, found) = match schema {
+        Ok(schema) => {
+            let found = schema.problems().to_vec();
+            (Some(schema), found)
+        }
+        Err(found) => (None, found),
+    };
+    problems.extend(
+        found
+            .into_iter()
+            .map(|it| problem(it, schema_files, &provenance)),
+    );
+    for (_, file) in &files {
+        let found = file.schematron.problems().iter().cloned();
+        problems.extend(found.map(|it| problem(it, &BTreeMap::new(), &provenance)));
+    }
+    for message in scenario.problems() {
+        let kind = Kind::Unsupported(message);
+        problems.push(problem(whole(kind), &BTreeMap::new(), &provenance));
+    }
+
+    let mut levels = BTreeMap::new();
+    for (id, level) in &scenario.levels {
+        if let Some(level) = level_of(level) {
+            levels.insert(id.clone(), level);
+        }
+    }
+    let ids = scenario.guideline().and_then(|it| ProfileId::new(it).ok());
+    ProfileInfo(Arc::new(Compiled {
+        is_identified: ids.is_some(),
+        id: ids.unwrap_or(ProfileId(scenario.name.clone().into())),
+        aliases: Vec::new(),
+        title: Some(scenario.name.clone()),
+        problems,
+        provenance,
+        schema,
+        rule_files: Some(files.into_iter().map(|(_, file)| file).collect()),
+        levels,
+        is_fallback: false,
+    }))
+}
+
+/// What a report names as its profile when no scenario of a KoSIT
+/// configuration was selected. It has no schema and no rules.
+pub(crate) fn fallback(title: &str) -> ProfileInfo {
+    let none = crate::VersionInfo::Unknown {
+        candidates: Vec::new(),
+    };
+    ProfileInfo(Arc::new(Compiled {
+        id: ProfileId(Cow::Borrowed(NO_SCENARIO)),
+        aliases: Vec::new(),
+        is_identified: false,
+        title: (!title.is_empty()).then(|| title.to_owned()),
+        problems: Vec::new(),
+        provenance: ProfileProvenance::of_files(none, Vec::new()),
+        schema: None,
+        rule_files: Some(Vec::new()),
+        levels: BTreeMap::new(),
+        is_fallback: true,
+    }))
+}
+
+/// The ID of the profile of a report for which no scenario was selected.
+const NO_SCENARIO: &str = "no scenario";
 
 fn problem(
     problem: Problem,

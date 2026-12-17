@@ -456,14 +456,27 @@ namespace declarations, comments and processing instructions count as nodes.
   with the prefix `xml`.
 - Comments and processing instructions are not nodes of the model.
 
-## 11. Later: XRechnung
+## 11. XRechnung
 
-The inspected package has XRechnung examples but no XRechnung rules. Those need
-the KoSIT and CEN packages, CII D16B schemas, and Schematron features absent
-here (`phase`, `include`, `value-of`, an XSLT function). It starts with its own
-design review. Nothing in the crates above may assume one rule file per profile
-in a way that blocks it: a profile holds a **list** of Schematron resources,
-which has one entry today.
+The inspected package has XRechnung examples but no XRechnung rules. Those come
+from the KoSIT configuration with the CEN and XRechnung releases that it names,
+and the CII D16B schema in the configuration; see
+[XRECHNUNG_REVIEW.md](XRECHNUNG_REVIEW.md).
+
+Until M16 this section said that a profile held a list of Schematron resources.
+It held one. Since M16 it does hold an ordered list of rule files:
+
+- A ZUGFeRD or Factur-X profile has one rule file, and more than one is still a
+  profile problem. Its results are unchanged.
+- A profile of a KoSIT scenario has the rule files of its Schematron steps, in
+  order. Each runs on its own, with its own accounting, and they share the step
+  limit of the invoice.
+- The facade loads a KoSIT configuration as a `StrictInvoice` value of its own
+  (`load_kosit`). The package crate reads each of the three sources as a
+  `Bundle`, with the same checks of its entries; the facade reads
+  `scenarios.xml` and compares each step's compiled XSLT, as data, with the
+  release's rule file. Scenario matches are compiled as XPath by the rules
+  crate (`Condition`). See [API_DESIGN.md](API_DESIGN.md), section 7.
 
 ## 12. Out of scope
 

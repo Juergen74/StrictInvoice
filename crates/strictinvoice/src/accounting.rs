@@ -1,12 +1,13 @@
-use strictinvoice_rules::schematron::{CheckCount, PlacementCount, Schematron};
+use strictinvoice_rules::schematron::{CheckCount, PlacementCount};
 
+use crate::profile::RuleFile;
 use crate::{ProfileInfo, RuleRef};
 
 /// How much was checked. Each group of numbers has its own unit.
 #[derive(Debug, Clone)]
 pub struct Accounting {
-    source_assertions: usize,
-    was_executed: bool,
+    /// For each rule file: its assertions and reports, and whether it ran.
+    files: Vec<(usize, bool)>,
     rules: Vec<RuleAccounting>,
     xsd: XsdCounts,
 }
@@ -107,19 +108,27 @@ impl XsdCounts {
 
 impl Accounting {
     /// Before any stage.
-    pub(crate) fn new(profile: &ProfileInfo, schematron: &Schematron) -> Self {
-        let rules = (0..schematron.rules().len()).map(|rule| RuleAccounting {
-            rule: RuleRef {
-                profile: profile.clone(),
-                rule,
-            },
-            checks: CheckCounts::default(),
-            placements: PlacementCounts::default(),
-        });
+    pub(crate) fn new(profile: &ProfileInfo, files: &[RuleFile]) -> Self {
+        let mut rules = Vec::new();
+        for (file, found) in files.iter().enumerate() {
+            rules.extend(
+                (0..found.schematron.rules().len()).map(|rule| RuleAccounting {
+                    rule: RuleRef {
+                        profile: profile.clone(),
+                        file,
+                        rule,
+                    },
+                    checks: CheckCounts::default(),
+                    placements: PlacementCounts::default(),
+                }),
+            );
+        }
         Self {
-            source_assertions: schematron.source_checks(),
-            was_executed: false,
-            rules: rules.collect(),
+            files: files
+                .iter()
+                .map(|it| (it.schematron.source_checks(), false))
+                .collect(),
+            rules,
             xsd: XsdCounts::default(),
         }
     }
@@ -128,28 +137,33 @@ impl Accounting {
         self.xsd = counts;
     }
 
-    /// The numbers of each rule, in the order of the rules.
-    pub(crate) fn set_schematron(&mut self, checks: &[CheckCount], placements: &[PlacementCount]) {
-        self.was_executed = true;
+    /// The numbers of each rule of one rule file, in the order of its rules.
+    pub(crate) fn set_schematron(
+        &mut self,
+        file: usize,
+        checks: &[CheckCount],
+        placements: &[PlacementCount],
+    ) {
+        if let Some(found) = self.files.get_mut(file) {
+            found.1 = true;
+        }
+        let rules = self.rules.iter_mut().filter(|it| it.rule.file == file);
         let counts = checks.iter().zip(placements);
-        for (rule, (checks, placements)) in self.rules.iter_mut().zip(counts) {
+        for (rule, (checks, placements)) in rules.zip(counts) {
             rule.checks = CheckCounts(*checks);
             rule.placements = PlacementCounts(*placements);
         }
     }
 
-    /// The assertions and reports in the rule file, also unsupported ones.
+    /// The assertions and reports in all rule files, also unsupported ones.
     pub fn source_assertions(&self) -> usize {
-        self.source_assertions
+        self.files.iter().map(|it| it.0).sum()
     }
 
-    /// All of them if the Schematron stage did not run, and otherwise none.
+    /// Those of the rule files that did not run: all of them if the
+    /// Schematron stage did not run.
     pub fn assertions_not_executed(&self) -> usize {
-        if self.was_executed {
-            0
-        } else {
-            self.source_assertions
-        }
+        self.files.iter().filter(|it| !it.1).map(|it| it.0).sum()
     }
 
     /// The sum for all rules.
@@ -176,7 +190,8 @@ impl Accounting {
         PlacementCounts(sum)
     }
 
-    /// One entry for each rule of the profile, in the order of the file.
+    /// One entry for each rule of the profile, by rule file and then in the
+    /// order of the file.
     pub fn rules(&self) -> &[RuleAccounting] {
         &self.rules
     }

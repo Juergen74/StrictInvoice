@@ -7,7 +7,8 @@ use sha2::Digest;
 pub struct Sha256(pub [u8; 32]);
 
 impl Sha256 {
-    pub(crate) fn of(bytes: &[u8]) -> Self {
+    /// The hash of the bytes.
+    pub fn of(bytes: &[u8]) -> Self {
         Self(sha2::Sha256::digest(bytes).into())
     }
 }

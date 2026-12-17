@@ -126,7 +126,9 @@ pub fn validate(&self, xml: &[u8], profile: &ProfileId) -> Result<ValidationRepo
 | Anything else | `Ok` with a report |
 
 The caller selects the profile. The invoice's own identifier is checked by the
-package's rules and is never used to switch profile.
+package's rules and is never used to switch profile. A KoSIT configuration is
+the one exception, because selecting by the invoice is what KoSIT itself does;
+it has its own method (section 7).
 
 ## 5. Report
 
@@ -159,17 +161,22 @@ pub enum StageOutcome {
 }
 
 #[non_exhaustive]
-pub enum NotExecutedReason { XmlNotParsed, XsdFailed, XsdIncomplete }
+pub enum NotExecutedReason {
+    XmlNotParsed, XsdFailed, XsdIncomplete,
+    // Only for a KoSIT configuration (section 7):
+    NoScenario, OtherScenario, ScenarioUndecided, ScenarioUnsupported,
+}
 ```
 
 ### Finding
 
 | Accessor | Content |
 |---|---|
-| `kind` | XML, XSD or Schematron |
+| `kind` | XML, XSD or Schematron; `Scenario` for a KoSIT selection that fails |
 | `rule_id` | The package's ID, or a generated one |
 | `rule_id_is_generated` | True for the 872 reports without an ID and for XSD findings |
-| `severity` | Error, or warning when the package says `warning` |
+| `severity` | The effective level: error, warning or information, after the overrides of a KoSIT scenario |
+| `original_severity` | The level in the rule file. It differs from `severity` only where a KoSIT scenario overrides it |
 | `message` | Text from the package, or StrictInvoice's own for XML and XSD |
 | `location` | Byte span, line, column, and node path with namespaces |
 | `source` | File, position, and original expression or schema component |
@@ -223,11 +230,11 @@ Schematron numbers. Each group has its own unit.
 
 | Accessor | Unit | Content |
 |---|---|---|
-| `source_assertions` | Assertion or report | Total in the profile |
-| `assertions_not_executed` | Assertion or report | Equal to the total if the stage did not run, otherwise 0 |
+| `source_assertions` | Assertion or report | Total in all rule files of the profile |
+| `assertions_not_executed` | Assertion or report | Those of the rule files that did not run: the total if the stage did not run |
 | `checks()` | Check instance | Passed, failed, gap |
 | `placements()` | Rule and element | Fired, no match, preempted, undecided, not reached |
-| `rules()` | One entry per rule | The same checks and placements for that rule |
+| `rules()` | One entry per rule | The same checks and placements for that rule; by rule file, then in file order. `rule().rule_file()` names the file |
 | `xsd()` | Element or attribute | Valid, violating, undecided |
 
 `checks().gap` equals the number of gaps with scope `Check`. Profile, stage and
@@ -240,6 +247,7 @@ placement gaps are not part of it.
 | `package().release` | ZUGFeRD release, known with evidence, or unknown |
 | `package().archive_sha256` | Absent for a folder |
 | `package().unused_folders` | Folders with schemas, but without rules |
+| `package().kosit()` | For a KoSIT configuration: name, version, archive and file-set SHA-256 of the configuration and of both releases (section 7) |
 | `profile().schema_version` | Factur-X version, known with evidence, or unknown |
 | `profile().release_date`, `effective_date` | When the package states them |
 | `profile().resource_set_sha256` | Always present |
@@ -256,7 +264,113 @@ pub enum VersionInfo {
 }
 ```
 
-## 6. Stability
+## 7. KoSIT configurations
+
+Added in M16 and up for review in that milestone. Nothing above changes for a
+ZUGFeRD or Factur-X package.
+
+```rust
+impl StrictInvoice {
+    pub fn load_kosit(
+        configuration: impl AsRef<Path>,
+        cen: impl AsRef<Path>,
+        xrechnung: impl AsRef<Path>,
+    ) -> Result<Self, LoadError>;
+    pub fn load_kosit_with_limits(/* the same */, limits: Limits) -> Result<Self, LoadError>;
+    pub fn validate_scenario(&self, xml: &[u8]) -> Result<ValidationReport, ValidateError>;
+}
+
+impl ValidationReport {
+    pub fn scenario(&self) -> Option<&ScenarioSelection>;
+}
+
+impl ScenarioSelection {
+    pub fn matched(&self) -> &[String];                // names of the true matches
+    pub fn errors(&self) -> &[(String, String)];      // match with a dynamic error
+    pub fn undecided(&self) -> &[(String, String)];   // match without an answer
+    pub fn selected(&self) -> Option<&str>;
+}
+
+impl PackageProvenance {
+    pub fn kosit(&self) -> Option<&KositProvenance>;
+}
+
+impl KositProvenance {
+    pub fn configuration(&self) -> &SourceProvenance;  // version: the date, 2026-08-31
+    pub fn cen(&self) -> &SourceProvenance;            // 1.3.16
+    pub fn xrechnung(&self) -> &SourceProvenance;      // 2.6.0
+    pub fn xrechnung_specification(&self) -> &VersionInfo; // 3.0.2
+}
+
+impl SourceProvenance {
+    pub fn name(&self) -> Option<&str>;
+    pub fn version(&self) -> &VersionInfo;
+    pub fn archive_sha256(&self) -> Option<&str>;
+    pub fn files_sha256(&self) -> &str;   // the same for a ZIP file and its folder
+}
+```
+
+Further additions: `Finding::original_severity` and `CheckRef::original_severity`,
+`RuleRef::rule_file`, `Stage::Scenario`, `FindingKind::Scenario`, the four
+reasons above, `LoadErrorKind::KositMismatch` and `ValidateError::NoScenarios`.
+
+**Loading.** Each of the three is a ZIP file or an extracted folder, read with
+the same checks and limits as a package. The configuration is a value of its
+own; it is never mixed with a package. Loading is refused with
+`KositMismatch`:
+
+- without exactly one `scenarios.xml` of the KoSIT namespace;
+- if the CEN or the XRechnung release, or the XRechnung specification, is not
+  exactly the version that the configuration's descriptions name, or its
+  version is not known. The release states its version in its names, in a
+  comment before the root element or in the rule file's title;
+- if a Schematron step has no rule file of the same name in the releases, or
+  more than one;
+- if the step's compiled XSLT differs from that rule file in any check: order,
+  `assert` or `report`, ID, flag and test. The XSLT is read as XML data and
+  never run. Rule contexts are not compared here; the M13 placement
+  comparison is the evidence for them.
+
+**Profiles.** Each scenario whose schema is for CII invoices becomes a
+profile: its ID is the only string in its match (the guideline ID), its title
+the scenario's name, its schema the configuration's, and its rule files those
+of the releases, in the order of the steps. A scenario's custom levels apply
+by ID to every rule file, as in KoSIT. An unknown element in a scenario, an
+unknown level, or another acceptance than the report's
+(`/rep:report/rep:assessment[1]/rep:accept[1]`) is a profile problem. The other
+scenarios, such as those for UBL, are no profiles but are still tried.
+
+**Rule files.** A profile holds a list of rule files. Each runs on its own, as
+a separate transform does in KoSIT: no pattern of one pre-empts a rule of
+another. They run in order and share the step limit of the invoice. Each rule
+of the accounting names its file. A path starts with `cen/`, `xrechnung/` or
+`configuration/` for the source it is from.
+
+**Selection.** `validate_scenario` tries every scenario's match in order, with
+the document node as the context, and selects one only if it is the only true
+one (claim K1). A match with a dynamic error is not true. Then:
+
+| Situation | Outcome |
+|---|---|
+| Exactly one match, a CII scenario | Its profile runs: schema, then each rule file |
+| No match | `Invalid`, `SI-KOSIT-NO-SCENARIO`; schema and rules not executed |
+| Two or more matches | `Invalid`, `SI-KOSIT-SEVERAL-SCENARIOS` |
+| A match has no answer (limit, unsupported construct) | `Incomplete`, a gap of `Stage::Scenario` |
+| The selected scenario is not for CII | `Incomplete`, a gap that names the scenario |
+| XML is not well-formed | `Invalid` as for a package; `scenario()` is `None` |
+
+Without a selected scenario, the report's profile is the configuration's
+fallback with the ID `no scenario`, which has no schema and no rules, as in
+KoSIT. `validate(xml, id)` works on a KoSIT value too: it selects in the same
+way, and if the invoice selects another scenario than `id`, the invoice is
+`Invalid` with `SI-KOSIT-OTHER-SCENARIO`.
+
+**Valid is KoSIT's acceptance.** A finding is a failure if its effective level
+is error, so an invoice is `Valid` exactly when KoSIT would accept it and every
+check has an answer. A lowered error is a warning or information that shows
+both levels. An unsupported or unexecuted check never gives `Valid`.
+
+## 8. Stability
 
 **Decision: every public struct has private fields and read-only accessors.**
 

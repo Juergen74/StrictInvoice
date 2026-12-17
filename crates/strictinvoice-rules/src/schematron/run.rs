@@ -27,6 +27,8 @@ pub struct Outcome<'a> {
     pub placements: Vec<PlacementCount>,
     /// For each rule in file order.
     pub checks: Vec<CheckCount>,
+    /// Evaluation steps used, so that several rule files can share one limit.
+    pub steps: u64,
     schematron: &'a Schematron,
 }
 
@@ -227,6 +229,7 @@ pub(super) fn run_within<'a>(
             placement_gaps: Vec::new(),
             stage_gap: None,
             elements: elements.len(),
+            steps: 0,
             placements: vec![PlacementCount::default(); schematron.rules.len()],
             checks: vec![CheckCount::default(); schematron.rules.len()],
             schematron,
@@ -255,6 +258,7 @@ pub(super) fn run_within<'a>(
         }
         first += rules.len();
     }
+    runner.outcome.steps = steps.saturating_sub(budget.remaining());
     runner.outcome.finish()
 }
 
