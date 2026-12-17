@@ -49,9 +49,14 @@ pub struct KositComparison {
     pub checks: BTreeMap<(String, String, String), bool>,
     /// The content of the coverage list.
     pub coverage: String,
-    /// Copies with a structural schema error where the number of findings
-    /// differs; there only the outcome of the schema step is equal.
-    pub schema_outcome_only: usize,
+    /// Copies with schema findings whose number was compared exactly.
+    pub schema_exact: usize,
+    /// Copies with one of the [`STRUCTURAL`] errors, where only the outcome
+    /// of the schema step is compared, not the number of its findings.
+    pub schema_exempted: usize,
+    /// For each exempted copy whose numbers differ: its label, then the
+    /// number of findings of StrictInvoice and of KoSIT. Shown, never judged.
+    pub schema_diagnostics: Vec<String>,
 }
 
 impl KositComparison {
@@ -65,11 +70,15 @@ impl KositComparison {
         }
         let failed = self.checks.values().filter(|it| **it).count();
         text += &format!(
-            "{copies} copies; {failed} of {} check IDs failed at least once; {} known differences; \
-             {} copies with a structural schema error and another number of schema findings\n",
+            "{copies} copies; {failed} of {} check IDs failed at least once; {} known differences\n\
+             schema findings: {} copies compared by their number; {} copies with {} \
+             compared by outcome only, {} of them with another number\n",
             self.checks.len(),
             self.known.len(),
-            self.schema_outcome_only
+            self.schema_exact,
+            self.schema_exempted,
+            STRUCTURAL.join(" or "),
+            self.schema_diagnostics.len(),
         );
         text
     }
@@ -126,9 +135,21 @@ struct Found {
     known: Vec<String>,
     /// Step and ID of each check that failed, if both completed.
     failed: BTreeSet<(String, String)>,
-    /// Whether only the outcome of the schema step is equal, not the number
-    /// of its findings.
-    outcome_only: bool,
+    /// How the schema findings were compared.
+    schema: SchemaComparison,
+}
+
+/// How the schema findings of one copy were compared.
+#[derive(Default, Debug, PartialEq)]
+enum SchemaComparison {
+    /// Neither has a schema finding.
+    #[default]
+    None,
+    /// Both have findings, and the same number.
+    Exact,
+    /// Both have findings and KoSIT one of the [`STRUCTURAL`] errors: only
+    /// the outcome is compared. The numbers of StrictInvoice and of KoSIT.
+    Exempted(usize, usize),
 }
 
 /// Runs both on every copy and compares.
@@ -163,7 +184,18 @@ pub fn compare_kosit_altered(setup: &KositSetup) -> Result<KositComparison, Stri
                             let entry = result.scenarios.entry(found.scenario).or_default();
                             entry.0 += 1;
                             entry.1 += usize::from(found.accepted);
-                            result.schema_outcome_only += usize::from(found.outcome_only);
+                            match found.schema {
+                                SchemaComparison::None => {}
+                                SchemaComparison::Exact => result.schema_exact += 1,
+                                SchemaComparison::Exempted(ours, theirs) => {
+                                    result.schema_exempted += 1;
+                                    if ours != theirs {
+                                        result
+                                            .schema_diagnostics
+                                            .push(format!("{label}\t{ours}\t{theirs}"));
+                                    }
+                                }
+                            }
                             for key in found.known {
                                 *result.known.entry(key).or_default() += 1;
                             }
@@ -438,18 +470,7 @@ fn judge(kosit: &Kosit<'_>, observed: &Observed) -> Result<Found, String> {
     if (observed.xml > 0) != (xml > 0) {
         return Err(format!("{} XML findings, KoSIT {xml}", observed.xml));
     }
-    // After a structural error, Xerces still checks the content of the
-    // element it did not expect, and StrictInvoice does not: there only the
-    // outcome of the schema step is compared.
-    let structural = schema.iter().any(|it| {
-        it.split(' ')
-            .nth(1)
-            .is_some_and(|code| code.starts_with("cvc-complex-type.2.4."))
-    });
-    if (observed.xsd > 0) != (xsd > 0) || (!structural && observed.xsd != xsd) {
-        return Err(format!("{} schema findings, KoSIT {xsd}", observed.xsd));
-    }
-    found.outcome_only = structural && observed.xsd != xsd;
+    found.schema = schema_comparison(&schema, observed.xsd, xsd)?;
     let stopped = kosit
         .errors
         .split(',')
@@ -495,6 +516,41 @@ fn judge(kosit: &Kosit<'_>, observed: &Observed) -> Result<Found, String> {
         }
     }
     Ok(found)
+}
+
+/// Xerces's codes for an element in a place where the schema does not allow
+/// it. After one, Xerces still checks that element's content, and StrictInvoice
+/// does not, so the numbers of findings may differ. Only these two codes, by
+/// exact match: any other recovery of Xerces needs its own assessment.
+pub const STRUCTURAL: [&str; 2] = ["cvc-complex-type.2.4.a", "cvc-complex-type.2.4.d"];
+
+/// Compares the schema step of one copy: its outcome always, and the number
+/// of findings unless KoSIT's messages of this copy have a [`STRUCTURAL`]
+/// code. `messages` are KoSIT's schema messages, `xsd` their number as
+/// [`schema_values`] counts them.
+fn schema_comparison(
+    messages: &[&str],
+    ours: usize,
+    xsd: usize,
+) -> Result<SchemaComparison, String> {
+    if (ours > 0) != (xsd > 0) {
+        return Err(format!("{ours} schema findings, KoSIT {xsd}"));
+    }
+    if ours == 0 {
+        return Ok(SchemaComparison::None);
+    }
+    let structural = messages.iter().any(|it| {
+        it.split(' ')
+            .nth(1)
+            .is_some_and(|code| STRUCTURAL.contains(&code))
+    });
+    if structural {
+        Ok(SchemaComparison::Exempted(ours, xsd))
+    } else if ours == xsd {
+        Ok(SchemaComparison::Exact)
+    } else {
+        Err(format!("{ours} schema findings, KoSIT {xsd}"))
+    }
 }
 
 /// Xerces's codes that report again, for the element's content, an invalid
@@ -632,6 +688,67 @@ mod tests {
             let messages: Vec<&str> = messages.iter().map(String::as_str).collect();
             assert_eq!(schema_values(&messages), count, "{messages:?}");
         }
+    }
+
+    #[test]
+    fn only_the_two_structural_codes_exempt_the_number() {
+        let at = |code: &str| format!("val-xsd {code} error error 4:7");
+        let a = at("cvc-complex-type.2.4.a");
+        let d = at("cvc-complex-type.2.4.d");
+        let value = at("cvc-datatype-valid.1.2.1");
+        let compare = |messages: &[&String], ours| {
+            let messages: Vec<&str> = messages.iter().map(|it| it.as_str()).collect();
+            schema_comparison(&messages, ours, schema_values(&messages))
+        };
+        // Either code exempts the number of this copy, and keeps it visible.
+        assert_eq!(
+            compare(&[&a, &value], 1),
+            Ok(SchemaComparison::Exempted(1, 2))
+        );
+        assert_eq!(compare(&[&d], 3), Ok(SchemaComparison::Exempted(3, 1)));
+        assert_eq!(compare(&[&a], 1), Ok(SchemaComparison::Exempted(1, 1)));
+        // The outcome is still compared: valid against invalid fails.
+        assert!(compare(&[&a], 0).is_err());
+        assert!(compare(&[], 1).is_err());
+        // Other codes of the same family, a code that merely starts or ends
+        // like one, or one in another field, exempt nothing.
+        for code in [
+            "cvc-complex-type.2.4.b",
+            "cvc-complex-type.2.4.c",
+            "cvc-complex-type.2.4.",
+            "cvc-complex-type.2.4.ab",
+            "xcvc-complex-type.2.4.a",
+        ] {
+            assert!(compare(&[&at(code)], 2).is_err(), "{code}");
+            assert_eq!(
+                compare(&[&at(code)], 1),
+                Ok(SchemaComparison::Exact),
+                "{code}"
+            );
+        }
+        let elsewhere = "val-xsd cvc-type.3.1.3 cvc-complex-type.2.4.a error 4:7".to_owned();
+        assert!(compare(&[&elsewhere], 2).is_err());
+        assert_eq!(compare(&[], 0), Ok(SchemaComparison::None));
+    }
+
+    #[test]
+    fn an_exempted_number_never_hides_the_acceptance() {
+        // A copy that KoSIT accepts has no schema message, so an exemption
+        // cannot apply; and with an exemption StrictInvoice must not be Valid.
+        let structural = "val-xsd cvc-complex-type.2.4.a error error 4:7";
+        let mut ours = observed(&[], &[]);
+        ours.xsd = 2;
+        ours.status = Some(ValidationStatus::Valid);
+        assert!(judge(&kosit("", structural), &ours).is_err());
+        ours.status = Some(ValidationStatus::Invalid);
+        let found = judge(&kosit("", structural), &ours);
+        assert_eq!(
+            found.map(|it| it.schema),
+            Ok(SchemaComparison::Exempted(2, 1))
+        );
+        let mut accepted = kosit("", structural);
+        accepted.recommendation = "ACCEPTABLE";
+        assert!(judge(&accepted, &ours).is_err());
     }
 
     fn observed(messages: &[&str], dynamic: &[(&str, &str)]) -> Observed {

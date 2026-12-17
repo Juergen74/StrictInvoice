@@ -135,7 +135,16 @@ fn kosit_altered() -> Result<String, String> {
     let path = kosit_coverage_path();
     let text = format!("{KOSIT_COVERAGE_HEADER}{}", result.coverage);
     std::fs::write(&path, text).map_err(|error| error.to_string())?;
-    Ok(format!("{}recorded {}", result.summary(), path.display()))
+    let mut diagnostics = result.schema_diagnostics.clone();
+    diagnostics.sort();
+    Ok(format!(
+        "{}recorded {}\n\
+         copies compared by the outcome of the schema step, whose numbers of findings differ \
+         (label, StrictInvoice, KoSIT):\n{}",
+        result.summary(),
+        path.display(),
+        diagnostics.join("\n")
+    ))
 }
 
 /// The header of the list of checks that never failed.

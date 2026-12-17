@@ -40,8 +40,15 @@ fn run() -> Result<String, String> {
     if !changes.is_empty() {
         return Err(format!("the list has changed:\n{}", changes.join("\n")));
     }
+    // Shown, never judged: copies compared by the outcome of the schema
+    // step whose numbers of findings differ. `kosit-altered` lists all.
+    let mut diagnostics = result.schema_diagnostics.clone();
+    diagnostics.sort();
+    let first: Vec<_> = diagnostics.iter().take(10).cloned().collect();
     Ok(format!(
-        "ok kosit_end_to_end: all results are equal\n{}",
-        result.summary()
+        "ok kosit_end_to_end: all results are equal\n{}\
+         first of them (label, StrictInvoice, KoSIT):\n{}",
+        result.summary(),
+        first.join("\n")
     ))
 }

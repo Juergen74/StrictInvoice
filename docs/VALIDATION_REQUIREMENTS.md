@@ -711,7 +711,9 @@ Not observed, and therefore **Specified** from the validator's code at most:
 - A match expression that raises an error. The validator logs it and counts the
   scenario as not matching. None of the 84 invoices causes one; the tool would
   record it as `6:error`.
-- A dynamic error in the XRechnung Schematron step.
+- A dynamic error in the XRechnung Schematron step. Seen since in altered
+  copies (section 9.2): KoSIT behaves as in K5, and drops all messages of that
+  step.
 - The UBL scenarios. They are out of scope.
 
 ### 9.1 StrictInvoice against the baseline (M16)
@@ -728,3 +730,40 @@ accept. 80 are equal. The known differences:
 
 The not-well-formed invoice compares by its XML step only, since KoSIT names
 the parser's error code.
+
+### 9.2 StrictInvoice against KoSIT on altered copies (M17)
+
+`oracle-compare kosit-altered` and the test `kosit_end_to_end` run KoSIT and
+StrictInvoice on the 60 official CII invoices of K0 and 32,172 altered copies
+of them, made in memory as in M9: elements and attributes removed, repeated,
+changed and added, values taken from the tests of both rule files, the
+guideline ID switched between the scenarios, tax categories exchanged, schema
+elements added in small and full form, and random combinations that still fit
+the schema. No copy is written to disk.
+
+| Selected scenario | Copies | Accepted by KoSIT |
+|---|---|---|
+| none | 4,436 | 0 |
+| EN16931 (CII) | 10,445 | 4,213 |
+| EN16931 XRechnung (CII) | 9,223 | 1,076 |
+| EN16931 XRechnung CVD (CII) | 4,034 | 5 |
+| EN16931 XRechnung Extension (CII) | 4,094 | 360 |
+
+For each copy the test compares the true matches and the selected scenario,
+whether the XML step failed, the schema step, every message of the two
+Schematron steps by step, ID, level before and after the overrides and
+location, and acceptance: `Valid` exactly where KoSIT accepts, and never
+`Incomplete` or a gap where KoSIT has a complete result. 796 of the 880 check
+IDs fail in at least one copy where both completed; the other 84 are listed in
+[`kosit-coverage.tsv`](../tools/oracle-compare/baseline/kosit-coverage.tsv), and
+the test fails if that list changes.
+
+The known differences:
+
+| Difference | Copies | How it is compared |
+|---|---|---|
+| Dynamic errors | 29 checks, 1,014 times | KoSIT stops the step as in K5. StrictInvoice makes the check a gap and is never `Valid`; KoSIT must have no message in that step, and every other step must be equal. All 29 are `XPTY0004`: a test that expects one item meets two, for example two specification IDs or two tax totals in one currency. 24 are in the CEN step, 5 in the XRechnung step. They are listed by step, check and count in [`kosit-known-differences.tsv`](../tools/oracle-compare/baseline/kosit-known-differences.tsv), and the test fails if a line is missing, added or has another count. A dynamic error where KoSIT has a result would be listed apart |
+| Number of schema findings | 888 compared by outcome only, 111 of them with another number | For every copy the schema step must have the same outcome, invalid or not, and the acceptance must be equal. The number of findings is compared too, unless KoSIT's messages for that copy have the code `cvc-complex-type.2.4.a` or `cvc-complex-type.2.4.d`, matched exactly: an element where the schema does not allow it. After such an error Xerces still checks the content of the element it did not expect, and StrictInvoice does not. The exemption is for that copy only, and only for these two codes; any other recovery of Xerces would need its own assessment (owner's decision on M17). The copies whose numbers differ are listed by `kosit-altered`, with both numbers, and counted by the test; they are shown, not judged. Where the number is compared (1,437 copies): Xerces reports an invalid value twice at one line and column, as `cvc-datatype-valid.*` and again as `cvc-complex-type.2.2` or `cvc-type.3.1.3`. Only such a verified pair, exactly one of each at one place, counts as one finding |
+
+There is no other difference. A difference in any message, scenario or
+acceptance fails the test.
