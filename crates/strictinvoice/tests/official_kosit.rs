@@ -144,7 +144,7 @@ fn run() -> Result<String, String> {
         let report = validator
             .validate_scenario(&xml)
             .map_err(|error| format!("{label}: {error}"))?;
-        match judge(&observe(&report, &names), wanted) {
+        match judge(label, &observe(&report, &names), wanted) {
             Ok(None) => equal += 1,
             Ok(Some(reason)) => *known.entry(reason).or_default() += 1,
             Err(difference) => differences.push(format!("{label}: {difference}")),
@@ -418,7 +418,11 @@ fn observe(report: &ValidationReport, names: &BTreeMap<String, String>) -> Obser
 }
 
 /// `None` if equal, or the known difference that explains it.
-fn judge(observed: &Observed, wanted: &Expected) -> Result<Option<&'static str>, String> {
+fn judge(
+    label: &str,
+    observed: &Observed,
+    wanted: &Expected,
+) -> Result<Option<&'static str>, String> {
     if observed.matches != wanted.matches {
         return Err(format!(
             "matches {}, KoSIT {}",
@@ -436,7 +440,7 @@ fn judge(observed: &Observed, wanted: &Expected) -> Result<Option<&'static str>,
     }
 
     let mut wanted_findings = wanted.findings.clone();
-    let wanted_xsd = schema_values(&wanted_findings);
+    let wanted_xsd = schema_count(label, &wanted_findings);
     wanted_findings.retain(|key, _| key.0 != "val-xsd");
     let wanted_findings: BTreeMap<Key, usize> = wanted_findings
         .into_iter()
@@ -496,27 +500,38 @@ fn judge(observed: &Observed, wanted: &Expected) -> Result<Option<&'static str>,
     Ok(None)
 }
 
-/// Xerces's codes that repeat an invalid value that a `cvc-datatype-valid`
-/// code already reported, for the element's simple content.
-const REPEATS: [&str; 2] = ["cvc-complex-type.2.2", "cvc-type.3.1.3"];
+/// Schema messages: code and count.
+type Messages = [(&'static str, usize)];
 
-/// The number of KoSIT's schema findings as StrictInvoice counts them: one for
-/// each invalid value, where Xerces reports it twice, and one for every other
-/// message. The repetitions are left out only if there is exactly one for each
-/// `cvc-datatype-valid` message; otherwise every message counts.
-fn schema_values(findings: &BTreeMap<Key, usize>) -> usize {
-    let schema = findings.iter().filter(|(key, _)| key.0 == "val-xsd");
-    let (mut all, mut values, mut repeats) = (0, 0, 0);
-    for (key, count) in schema {
-        all += count;
-        if key.1.starts_with("cvc-datatype-valid.") {
-            values += count;
-        } else if REPEATS.contains(&key.1.as_str()) {
-            repeats += count;
-        }
-    }
-    if values > 0 && repeats == values {
-        all - repeats
+/// The one invoice where Xerces reports one invalid value twice: once as a
+/// datatype error and once more for the element's content. StrictInvoice
+/// reports that value once. Observed only here, and accepted only here.
+const REPEATED_VALUE: &str = "altered/xsd-amount-with-comma";
+
+/// KoSIT's schema messages for [`REPEATED_VALUE`], exactly: code and count.
+const REPEATED_MESSAGES: [(&str, usize); 2] =
+    [("cvc-complex-type.2.2", 1), ("cvc-datatype-valid.1.2.1", 1)];
+
+/// The number of KoSIT's schema findings that StrictInvoice must give: every
+/// message counts, except that the two messages of [`REPEATED_VALUE`] count
+/// as one, and only if they are exactly those two, at error level, with no
+/// other schema message.
+fn schema_count(label: &str, findings: &BTreeMap<Key, usize>) -> usize {
+    let schema: Vec<(&Key, usize)> = findings
+        .iter()
+        .filter(|(key, _)| key.0 == "val-xsd")
+        .map(|(key, count)| (key, *count))
+        .collect();
+    let all = schema.iter().map(|(_, count)| count).sum();
+    let exact = schema.len() == REPEATED_MESSAGES.len()
+        && schema
+            .iter()
+            .zip(REPEATED_MESSAGES)
+            .all(|((key, count), (code, wanted))| {
+                key.1 == code && key.2 == "error" && key.3 == "error" && *count == wanted
+            });
+    if label == REPEATED_VALUE && exact {
+        1
     } else {
         all
     }
@@ -609,7 +624,13 @@ fn self_check() -> Result<(), String> {
         status: Some(ValidationStatus::Invalid),
         ..Observed::default()
     };
-    if judge(&k5_observed, &k5_wanted).is_err() {
+    if judge(
+        "altered/guideline-two-unknown-then-cius",
+        &k5_observed,
+        &k5_wanted,
+    )
+    .is_err()
+    {
         return Err("self-check: the known K5 case is not accepted".into());
     }
     let xrechnung = "xrechnung/schematron/cii/XRechnung-CII-validation.sch";
@@ -639,13 +660,25 @@ fn self_check() -> Result<(), String> {
     lost.findings.clear();
     refused.push(("a lost finding of the XRechnung step", lost));
     for (case, observed) in refused {
-        if judge(&observed, &k5_wanted).is_ok() {
+        if judge(
+            "altered/guideline-two-unknown-then-cius",
+            &observed,
+            &k5_wanted,
+        )
+        .is_ok()
+        {
             return Err(format!("self-check: {case} is hidden by the K5 exception"));
         }
     }
     let mut not_undefined = k5_wanted.clone();
     not_undefined.recommendation = "REJECT".into();
-    if judge(&k5_observed, &not_undefined).is_ok() {
+    if judge(
+        "altered/guideline-two-unknown-then-cius",
+        &k5_observed,
+        &not_undefined,
+    )
+    .is_ok()
+    {
         return Err("self-check: K5 is accepted where KoSIT did not stop".into());
     }
 
@@ -670,55 +703,87 @@ fn self_check() -> Result<(), String> {
         status: Some(ValidationStatus::Invalid),
         ..Observed::default()
     };
-    // An invalid value: Xerces reports it twice, StrictInvoice once.
-    let value_wanted = Expected {
-        findings: BTreeMap::from([
-            (
-                (
+    // The one repeated value: Xerces reports it twice, StrictInvoice once.
+    let messages = |codes: &[(&str, usize)]| -> BTreeMap<Key, usize> {
+        codes
+            .iter()
+            .map(|(code, count)| {
+                let key = (
                     "val-xsd".into(),
-                    "cvc-datatype-valid.1.2.1".into(),
+                    (*code).into(),
                     "error".into(),
                     "error".into(),
-                ),
-                1,
-            ),
-            (
-                (
-                    "val-xsd".into(),
-                    "cvc-complex-type.2.2".into(),
-                    "error".into(),
-                    "error".into(),
-                ),
-                1,
-            ),
-        ]),
+                );
+                (key, *count)
+            })
+            .collect()
+    };
+    let with = |codes: &[(&str, usize)]| Expected {
+        findings: messages(codes),
         ..schema_wanted.clone()
     };
-    if judge(&schema(1), &value_wanted).is_err() {
-        return Err("self-check: one invalid value is not one finding".into());
+    let pair = with(&[("cvc-datatype-valid.1.2.1", 1), ("cvc-complex-type.2.2", 1)]);
+    if judge(REPEATED_VALUE, &schema(1), &pair).is_err() {
+        return Err("self-check: the repeated value is not one finding".into());
     }
-    if judge(&schema(2), &value_wanted).is_ok() {
-        return Err("self-check: two findings equal one invalid value".into());
+    if judge(REPEATED_VALUE, &schema(2), &pair).is_ok() {
+        return Err("self-check: two findings equal the one repeated value".into());
     }
-    // A repetition without its value message counts as a message of its own.
-    let mut unpaired = value_wanted.clone();
-    unpaired.findings.insert(
+    // The same two messages elsewhere are two findings.
+    let other = "altered/xsd-unknown-element";
+    if judge(other, &schema(1), &pair).is_ok() || judge(other, &schema(2), &pair).is_err() {
+        return Err("self-check: the exception applies to another invoice".into());
+    }
+    // Unrelated messages whose totals would have paired up are each counted,
+    // as is anything beyond the exact two messages.
+    let unrelated: [(&str, &Messages, usize); 5] = [
         (
-            "val-xsd".into(),
-            "cvc-complex-type.2.2".into(),
-            "error".into(),
-            "error".into(),
+            "another datatype code",
+            &[("cvc-datatype-valid.1.2.3", 1), ("cvc-complex-type.2.2", 1)],
+            2,
         ),
-        2,
-    );
-    if judge(&schema(1), &unpaired).is_ok() || judge(&schema(3), &unpaired).is_err() {
-        return Err("self-check: unpaired repetitions are not counted".into());
+        (
+            "another repeat code",
+            &[("cvc-datatype-valid.1.2.1", 1), ("cvc-type.3.1.3", 1)],
+            2,
+        ),
+        (
+            "two values and two repeats",
+            &[("cvc-datatype-valid.1.2.1", 2), ("cvc-complex-type.2.2", 2)],
+            4,
+        ),
+        (
+            "a further message",
+            &[
+                ("cvc-datatype-valid.1.2.1", 1),
+                ("cvc-complex-type.2.2", 1),
+                ("cvc-complex-type.2.4.a", 1),
+            ],
+            3,
+        ),
+        ("a repeat alone", &[("cvc-complex-type.2.2", 1)], 1),
+    ];
+    for (case, codes, count) in unrelated {
+        let wanted = with(codes);
+        if judge(REPEATED_VALUE, &schema(count), &wanted).is_err()
+            || judge(REPEATED_VALUE, &schema(count - 1), &wanted).is_ok()
+        {
+            return Err(format!(
+                "self-check: {case} is not counted message by message"
+            ));
+        }
     }
-    if judge(&schema(2), &schema_wanted).is_err() {
+    if judge("altered/xsd-unknown-element", &schema(2), &schema_wanted).is_err() {
         return Err("self-check: an equal count of schema findings is not accepted".into());
     }
     for count in [1, 3] {
-        if judge(&schema(count), &schema_wanted).is_ok() {
+        if judge(
+            "altered/xsd-unknown-element",
+            &schema(count),
+            &schema_wanted,
+        )
+        .is_ok()
+        {
             return Err(format!(
                 "self-check: {count} schema findings equal KoSIT's 2"
             ));
