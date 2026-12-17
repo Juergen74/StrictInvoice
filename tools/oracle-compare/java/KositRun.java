@@ -38,6 +38,9 @@ import net.sf.saxon.s9api.XPathSelector;
 import net.sf.saxon.s9api.XdmItem;
 import net.sf.saxon.s9api.XdmNode;
 import net.sf.saxon.s9api.XdmValue;
+import org.oclc.purl.dsdl.svrl.ActivePattern;
+import org.oclc.purl.dsdl.svrl.FiredRule;
+import org.oclc.purl.dsdl.svrl.SchematronOutput;
 
 /**
  * Runs the official KoSIT validator, with the official XRechnung configuration,
@@ -64,6 +67,9 @@ import net.sf.saxon.s9api.XdmValue;
  *             of the report, accept recommendation of the API
  *   finding   label, step, code, level of the message, level after the
  *             overrides as the report shows it, count
+ *   fired     label, pattern ID, the rules of the pattern that fired as
+ *             context hash=count (the high 32 bits of FNV-1a with 64 bits of
+ *             the context with white space collapsed), "-" if none fired
  *
  * Only names, hashes, codes, levels and counts are printed, never invoice text.
  */
@@ -236,6 +242,49 @@ public final class KositRun {
                 select(report, "//h:table[@class = 'tbl-errors']").isEmpty() ? "-" : String.join(",", summary),
                 assessment, String.valueOf(result.getAcceptRecommendation())));
         findings.forEach((key, count) -> out.println("finding\t" + label + "\t" + key + "\t" + count));
+        fired(label, result);
+    }
+
+    /**
+     * For each pattern that a Schematron step ran, the rules that fired, by
+     * the FNV-1a hash of their context with white space collapsed, and how
+     * often. Only hashes and counts, so that no rule text is recorded.
+     */
+    void fired(String label, Result result) {
+        for (SchematronOutput output : result.getSchematronResult()) {
+            Map<String, Map<String, Integer>> patterns = new LinkedHashMap<>();
+            Map<String, Integer> current = null;
+            for (Object item : output.getActivePatternAndFiredRuleAndFailedAssert()) {
+                if (item instanceof ActivePattern pattern) {
+                    current = patterns.computeIfAbsent(pattern.getId(), id -> new TreeMap<>());
+                } else if (item instanceof FiredRule rule) {
+                    if (current == null) {
+                        throw new IllegalStateException(label + ": a fired rule before any pattern");
+                    }
+                    current.merge(contextHash(rule.getContext()), 1, Integer::sum);
+                }
+            }
+            patterns.forEach((id, rules) -> {
+                List<String> counts = new ArrayList<>();
+                rules.forEach((hash, count) -> counts.add(hash + "=" + count));
+                out.println("fired\t" + label + "\t" + id + "\t" + (counts.isEmpty() ? "-" : String.join(",", counts)));
+            });
+        }
+    }
+
+    /**
+     * The high 32 bits of FNV-1a with 64 bits of the context with white space
+     * collapsed, as 8 hex digits. Short, because the baseline holds many; the
+     * comparison checks that no two contexts of the rules share one.
+     */
+    static String contextHash(String context) {
+        String collapsed = String.join(" ", context.trim().split("[ \\t\\r\\n]+"));
+        long hash = 0xcbf29ce484222325L;
+        for (byte b : collapsed.getBytes(StandardCharsets.UTF_8)) {
+            hash ^= b & 0xff;
+            hash *= 0x100000001b3L;
+        }
+        return String.format("%08x", hash >>> 32);
     }
 
     /** Errors/warnings/information of one step in the report's overview table, or "missing". */

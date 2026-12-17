@@ -46,6 +46,13 @@ impl<'a> Value<'a> {
         nodes.collect()
     }
 
+    /// The text that `xsl:value-of` writes: the text of each item, joined
+    /// with single spaces.
+    pub fn joined_text(&self) -> String {
+        let texts: Vec<Cow<'a, str>> = self.items.iter().cloned().map(Item::into_text).collect();
+        texts.join(" ")
+    }
+
     /// The value as the result of a test.
     pub fn effective_boolean(&self) -> Result<bool> {
         match self.items.as_slice() {

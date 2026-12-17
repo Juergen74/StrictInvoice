@@ -34,7 +34,8 @@ limits are based on measurements, and four targets were fuzzed (M10).
 | Hardening (M10) | Implemented |
 | XRechnung design review (M11) | Report reviewed: [XRECHNUNG_REVIEW.md](XRECHNUNG_REVIEW.md) |
 | Official KoSIT baseline (M12) | Implemented. A development oracle only |
-| CII D16B schema (M13) | Implemented, awaiting review. The schema compiles and its results equal KoSIT's schema step; StrictInvoice does not validate XRechnung yet |
+| CII D16B schema (M13) | Implemented. The schema compiles and its results equal KoSIT's schema step |
+| Schematron for CEN and XRechnung (M14) | Implemented, awaiting review. Both CII rule files compile with only problems that need XPath of M15; rule placement equals KoSIT where it is decided. StrictInvoice does not validate XRechnung yet |
 
 Status values: Implemented, Partial, Unsupported, Not yet implemented, Not
 applicable.
@@ -623,3 +624,30 @@ section 6.8, with two new known differences in section 8.
   API. That needs the KoSIT scenarios (M15 and later).
 - Other facets, `fixed` on elements or on other types, and `xs:time` stay
   unsupported by name.
+
+## M14 in detail
+
+| Part | What exists and was tested |
+|---|---|
+| Schematron constructs | `include`, ASCII-only ISO-8859-1 rule files, phases, abstract patterns with parameters, global `let`, the flags `fatal` and `information`, `flag` on rules, `value-of` and `name` in messages, relative and union contexts with variables. Unit tests with rules written for this project, also for each problem case. VALIDATION_REQUIREMENTS.md, section 2.2 |
+| CII-SR-282 | Follows KoSIT and is reported by `Schematron::deviations()`; any other duplicated parameter is a problem. Unit test |
+| Accounting | Patterns, rules and checks are counted by a walk over the files that knows nothing of the compiler, with includes followed and each abstract pattern counted per instance; invariants 1 to 4 hold for both rule files |
+| Public API | `Severity::Information`; information findings are listed with the warnings and do not change the status. A finding's message has the values computed for that failure |
+| `KositRun.java`, `kosit-record` | Also record which rules fired, from the SVRL of each Schematron step, in [`kosit-fired-2026-08-31.tsv`](../tools/oracle-compare/baseline/kosit-fired-2026-08-31.tsv): per invoice and pattern, a 32-bit hash of each context and how often it fired. No rule or invoice text. The M12 baseline is unchanged. Claim K11 checks the lines |
+| `official_cii_rules` | Compiles both rule files and fails on any problem that is not M15 XPath or `xsl:function`. Checks the 806 and 74 checks, the one deviation, and that no two contexts share a hash. On the 65 invoices where KoSIT ran Schematron without an error, every rule placement equals KoSIT's count where no rule up to it in its pattern is undecided (8,060), and lies within the bounds of the undecided nodes otherwise (1,521). Every context KoSIT fired is one of ours. Reports SKIPPED without `STRICTINVOICE_XRECHNUNG_SCHEMATRON_FOLDER` |
+
+Running `official_cii_rules` needs the extracted XRechnung Schematron release
+2.6.0 in `STRICTINVOICE_XRECHNUNG_SCHEMATRON_FOLDER`, and the folders of
+`official_d16b` for the CEN release, the test suite and ZUGFeRD.
+
+### Not covered
+
+- 26 contexts have placement gaps in the corpus until M15, among them those
+  after `//*[ends-with(name(), ...)]` in the CEN syntax pattern, those that use
+  `$isExtension` or `$isCVD`, whose values need `if`, and one that uses
+  `name()`. 15 CEN and 60 XRechnung problems need M15, 14 of them
+  `xsl:function`.
+- The checks are compiled but not compared with KoSIT's failed asserts; that
+  needs M15 and the scenarios.
+- The invoice where KoSIT stopped with an error is not compared.
+- The rule files are not loaded by the package loader or used by the public API.

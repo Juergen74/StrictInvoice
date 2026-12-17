@@ -9,7 +9,7 @@ mod run;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use strictinvoice_xml::{Document, Position};
 use strictinvoice_xpath::{Expression, Selector};
@@ -33,20 +33,60 @@ pub struct Schematron {
     /// What is in unsupported places, and therefore not in `rules`.
     skipped: Skipped,
     patterns: usize,
+    /// The `let`s of the schema and of its patterns, in file order. They are
+    /// global, as in XSLT, and are evaluated once for each document.
+    globals: Vec<Global>,
+    /// Positions in `globals`, each after those it refers to.
+    order: Vec<usize>,
+    deviations: Vec<Deviation>,
     problems: Vec<Problem>,
+}
+
+/// A place where the rules are read as the KoSIT validator reads them,
+/// although the source allows another reading. Not a problem: it is recorded
+/// so that a report can show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Deviation {
+    pub file: String,
+    pub position: Position,
+    pub message: String,
+}
+
+#[derive(Debug)]
+struct Global {
+    name: String,
+    value: Result<Expression, GapReason>,
+    /// The other global variables that the value refers to.
+    references: BTreeSet<usize>,
+    file: String,
+    position: Position,
+}
+
+/// A `let` of a rule.
+#[derive(Debug)]
+struct Local {
+    value: Expression,
+    /// The global variables that it refers to.
+    globals: BTreeSet<usize>,
 }
 
 #[derive(Debug)]
 pub struct Rule {
     /// Number of the pattern in the file, starting with 0.
     pub pattern: usize,
-    /// As written.
+    /// The `id` of that pattern, if it has one.
+    pub pattern_id: Option<String>,
+    /// As written, after the parameters of an abstract pattern.
     pub context: String,
+    /// The file where the rule stands.
+    pub file: String,
     pub position: Position,
     /// `None` if the context, or something else about the rule as a whole, has
     /// a problem.
     selector: Option<Selector>,
-    variables: Vec<Expression>,
+    /// The global variables that the context refers to.
+    selector_globals: BTreeSet<usize>,
+    variables: Vec<Local>,
     pub checks: Vec<Check>,
 }
 
@@ -57,20 +97,39 @@ pub struct Check {
     pub id: String,
     pub id_is_generated: bool,
     pub severity: Severity,
-    /// With white space collapsed.
+    /// With white space collapsed, and without the parts that are computed
+    /// for each failure; [`Failure::message`] has them.
     pub message: String,
-    /// As written.
+    /// As written, after the parameters of an abstract pattern.
     pub test: String,
     pub position: Position,
     /// A `report` fails if its test is true.
     fails_if: bool,
+    /// The text and what is computed in it, in order.
+    parts: Vec<Part>,
+    /// The global variables that the test and the message refer to.
+    globals: BTreeSet<usize>,
     expression: Result<Expression, GapReason>,
 }
 
+/// A piece of the text of a check.
+#[derive(Debug)]
+enum Part {
+    Text(String),
+    /// `value-of`
+    Value(Expression),
+    /// `name` without a path: the name of the context element.
+    Name,
+    /// `name` with a path.
+    NameOf(Expression),
+}
+
+/// From the flag of a check: none and `fatal` are errors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
     Error,
     Warning,
+    Information,
 }
 
 /// Elements in the raw file.
@@ -105,6 +164,11 @@ impl Schematron {
 
     pub fn rules(&self) -> &[Rule] {
         &self.rules
+    }
+
+    /// Where the rules are read as the KoSIT validator reads them.
+    pub fn deviations(&self) -> &[Deviation] {
+        &self.deviations
     }
 
     /// The assertions and reports in the file, also the unsupported ones.

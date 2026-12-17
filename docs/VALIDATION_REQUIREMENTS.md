@@ -76,6 +76,32 @@ at its last step.
 **Decision:** the candidate nodes are the elements of the invoice. A context
 that can select another kind is unsupported.
 
+### 2.2 CEN and XRechnung rule files (M14)
+
+Verified on CEN 1.3.16 (`EN16931-CII-validation.sch`) and XRechnung 2.6.0
+(`cii/XRechnung-CII-validation.sch`). Beyond the constructs above they use:
+
+| Construct | Behaviour |
+|---|---|
+| `include` | `href` is relative to the folder of the including file, with `.` and `..`. A URL, an absolute path, a path that leaves the given files, a missing or unreadable file, and a file that includes itself are problems. At most 64 included files |
+| Rule files in ISO-8859-1 | Read when every byte is ASCII, which reads the same in both encodings: the declaration is blanked and all positions stay. Otherwise refused with the encoding named. Two CEN files are ASCII only |
+| `phase`, `active` | Each `active` must name a pattern that is there. Without `defaultPhase`, or with `#ALL`, all patterns are active; a default phase that leaves patterns out is unsupported. Both files have no default phase |
+| Abstract patterns, `is-a`, `param` | Compiled once for each instance; an abstract pattern alone is not counted. `$name` is replaced by the parameter's value in contexts, tests, `let` values and message expressions, taking the whole name, so `$a-b` is never read as `$a`. White space around a parameter name is not part of it (CEN has `name="Seller "`). A duplicated parameter is a problem, except the one below |
+| CII-SR-282 | Declared twice in the instance `EN16931-CII-Syntax` of `EN16931-CII`. The first declaration is used, as by the KoSIT validator (SchXslt), and recorded as a deviation, not a problem (owner's decision 2 in XRECHNUNG_REVIEW.md, section 9) |
+| `let` in the schema and in patterns | Global, as in XSLT: evaluated once per document with the document node as context, each after the variables it uses. A name declared twice and a cycle are problems. A variable without a value leaves open only the checks and placements that use it, directly or through another variable |
+| `flag` | None and `fatal` are errors, `warning` a warning, `information` information, which does not make an invoice invalid. Another value is a problem and counts as an error. `flag` on a rule has no effect on the level |
+| `value-of`, `name` in messages | Evaluated only for a failure, joined with the text and white space collapsed. `name` without a path gives the context element's name as written. A value that cannot be made leaves the check open |
+| Contexts | Relative paths match wherever their first step stands, unions match if any member does, and contexts may use global variables |
+
+Checked offline: after expansion, all 806 CEN checks and all 74 XRechnung checks
+equal those in KoSIT's compiled XSLT, by ID, level, context and test, in the
+same order, CII-SR-282 included.
+
+What still fails to compile needs XPath of M15 (`ends-with`, `name()`, `self::`,
+`if`, `boolean`, prefixed wildcards such as `ram:*`, number predicates in
+contexts, `xsl:function`). Such a context gives placement gaps, such a test
+check gaps; neither is ever taken as no match or as passed.
+
 ## 3. XPath features
 
 Verified by parsing all 5,153 expressions with a strict grammar.

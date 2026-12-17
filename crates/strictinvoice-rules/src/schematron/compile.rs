@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use strictinvoice_xml::{Document, Limits, Node, NodeKind, Position};
@@ -7,8 +8,11 @@ use strictinvoice_xpath::{
     StaticContext,
 };
 
-use super::{Check, GapReason, Rule, Schematron, Severity, Skipped, SourceCount};
-use crate::tree::{MAX_FILE_BYTES, attribute, elements, has_text, unknown_attributes};
+use super::{
+    Check, Deviation, GapReason, Global, Local, Part, Rule, Schematron, Severity, Skipped,
+    SourceCount,
+};
+use crate::tree::{MAX_FILE_BYTES, attribute, elements, has_text, is_space, unknown_attributes};
 use crate::{Problem, ProblemKind};
 
 const SCHEMATRON: &str = "http://purl.oclc.org/dsdl/schematron";
@@ -18,6 +22,16 @@ const MAX_ASSERTIONS: usize = 20_000;
 const GUIDELINE_STEPS: u64 = 10_000_000;
 /// The end of the context that selects the guideline identifier of an invoice.
 const GUIDELINE: [&str; 2] = ["GuidelineSpecifiedDocumentContextParameter", "ID"];
+/// Files that one rule file may include, directly or not.
+const MAX_INCLUDED: usize = 64;
+/// Nesting of elements that are counted, across files.
+const MAX_DEPTH: usize = 64;
+
+/// The one duplicated parameter that is resolved as the KoSIT validator
+/// resolves it: the first declaration counts. `docs/XRECHNUNG_REVIEW.md`,
+/// section 3.3, and the owner's decision 2 in section 9. Any other duplicated
+/// parameter is a problem. Instance pattern, abstract pattern, parameter.
+const KNOWN_DUPLICATE: (&str, &str, &str) = ("EN16931-CII-Syntax", "EN16931-CII", "CII-SR-282");
 
 pub(super) fn compile(
     name: &str,
@@ -32,6 +46,11 @@ pub(super) fn compile_within(
     files: &BTreeMap<String, Vec<u8>>,
     guideline_steps: u64,
 ) -> Result<Schematron, Vec<Problem>> {
+    let files: Files<'_> = files
+        .iter()
+        .map(|(name, bytes)| (name.clone(), readable(bytes)))
+        .collect();
+    let files = &files;
     let problem = |position, kind| Problem {
         file: name.into(),
         position,
@@ -55,39 +74,69 @@ pub(super) fn compile_within(
         return Err(vec![problem(Some(root.position()), kind)]);
     }
 
+    let mut sources = Sources {
+        documents: BTreeMap::new(),
+        targets: BTreeMap::new(),
+        problems: Vec::new(),
+    };
+    sources.load(name, document, files);
+    let sources = sources;
+    let Some(root) = sources.documents.get(name).map(Document::root_element) else {
+        return Err(vec![problem(
+            None,
+            ProblemKind::Internal("the rule file is lost".into()),
+        )]);
+    };
+
     // Before any expression is compiled, because that is the expensive part.
-    let source = count(&document);
-    if source.checks > MAX_ASSERTIONS {
-        let first = checks(&document).nth(MAX_ASSERTIONS);
+    let mut source = Tally::default();
+    let abstracts = sources.abstracts(name, &root);
+    sources.tally(name, &root, &abstracts, &mut source);
+    if let Some((file, position)) = source.beyond.clone() {
         let construct = format!(
             "a rule file with {} assertions, more than the limit of {MAX_ASSERTIONS},",
             source.checks
         );
         let kind = ProblemKind::Unsupported(construct);
-        return Err(vec![problem(first.map(|node| node.position()), kind)]);
+        return Err(vec![Problem {
+            file,
+            position: Some(position),
+            kind,
+        }]);
     }
 
     let mut compiler = Compiler {
-        file: name,
+        file: name.to_owned(),
         files,
+        sources: &sources,
+        abstracts,
         namespaces: BTreeMap::new(),
         lists: BTreeMap::new(),
-        problems: Vec::new(),
+        problems: sources.problems.clone(),
         rules: Vec::new(),
         patterns: 0,
-        skipped: Skipped::default(),
+        pattern_ids: BTreeMap::new(),
+        globals: Vec::new(),
+        global_names: Vec::new(),
+        deviations: Vec::new(),
+        skipped: Tally::default(),
+        params: BTreeMap::new(),
     };
-    compiler.schema(&root);
+    compiler.schema(name, &root);
     let guidelines = compiler.guidelines(guideline_steps);
+    let order = compiler.order();
     let lists = compiler.lists.into_iter();
     let lists = lists.filter_map(|(name, list)| Some((name, list?.to_vec())));
     let mut schematron = Schematron {
         rules: compiler.rules,
         lists: lists.collect(),
         guidelines,
-        source,
-        skipped: compiler.skipped,
+        source: source.into(),
+        skipped: compiler.skipped.into(),
         patterns: compiler.patterns,
+        globals: compiler.globals,
+        order,
+        deviations: compiler.deviations,
         problems: compiler.problems,
     };
     if let Err(message) = schematron.check_source() {
@@ -105,52 +154,351 @@ pub(super) fn limits() -> Limits {
     }
 }
 
-/// Counts what stands in the file. This knows nothing of the compiler, so that
-/// a rule that gets lost there is noticed.
-fn count(document: &Document<'_>) -> SourceCount {
-    let mut source = SourceCount::default();
-    for node in document.root().descendants_or_self() {
-        match schematron_name(&node) {
-            Some("pattern") => source.patterns += 1,
-            Some("rule") => source.rules.push(0),
+/// The files by name, each as [`readable`] gives it.
+type Files<'f> = BTreeMap<String, Cow<'f, [u8]>>;
+
+/// The bytes of a file, or, for a file that declares ISO-8859-1 and has only
+/// ASCII characters, the same bytes with the encoding declaration replaced by
+/// spaces. Such a file reads the same in both encodings, and every place in it
+/// stays where it is. A file with other characters stays as it is, and the
+/// parser refuses it with its encoding named.
+fn readable(bytes: &[u8]) -> Cow<'_, [u8]> {
+    let Some(declaration) = bytes.strip_prefix(b"<?xml ") else {
+        return Cow::Borrowed(bytes);
+    };
+    let end = declaration.windows(2).position(|pair| pair == b"?>");
+    let Some(declaration) = end.and_then(|end| declaration.get(..end)) else {
+        return Cow::Borrowed(bytes);
+    };
+    let start = 6;
+    let found = ["encoding=\"ISO-8859-1\"", "encoding='ISO-8859-1'"]
+        .iter()
+        .find_map(|it| {
+            let at = declaration
+                .windows(it.len())
+                .position(|window| window.eq_ignore_ascii_case(it.as_bytes()))?;
+            Some((start + at, it.len()))
+        });
+    let Some((at, length)) = found else {
+        return Cow::Borrowed(bytes);
+    };
+    if !bytes.is_ascii() {
+        return Cow::Borrowed(bytes);
+    }
+    let mut copy = bytes.to_vec();
+    copy.iter_mut()
+        .skip(at)
+        .take(length)
+        .for_each(|byte| *byte = b' ');
+    Cow::Owned(copy)
+}
+
+/// The rule file and the files it includes, each read once.
+struct Sources<'a> {
+    documents: BTreeMap<String, Document<'a>>,
+    /// The file that each `include` names, by its file and byte offset.
+    /// `None` if it cannot be used, which is a problem.
+    targets: BTreeMap<(String, usize), Option<String>>,
+    problems: Vec<Problem>,
+}
+
+/// Patterns, rules and checks, counted by walking the files.
+#[derive(Debug, Default)]
+struct Tally {
+    patterns: usize,
+    /// The checks of each rule.
+    rules: Vec<usize>,
+    checks: usize,
+    /// The first check beyond the limit, with its file.
+    beyond: Option<(String, Position)>,
+}
+
+impl From<Tally> for SourceCount {
+    fn from(tally: Tally) -> Self {
+        Self {
+            patterns: tally.patterns,
+            rules: tally.rules,
+            checks: tally.checks,
+        }
+    }
+}
+
+impl From<Tally> for Skipped {
+    fn from(tally: Tally) -> Self {
+        Self {
+            patterns: tally.patterns,
+            rules: tally.rules.len(),
+            checks: tally.checks,
+        }
+    }
+}
+
+impl<'a> Sources<'a> {
+    /// Reads every file that is included, directly or not.
+    fn load(&mut self, name: &str, document: Document<'a>, files: &'a Files<'_>) {
+        self.documents.insert(name.to_owned(), document);
+        let mut waiting = vec![name.to_owned()];
+        while let Some(file) = waiting.pop() {
+            let Some(document) = self.documents.get(&file) else {
+                continue;
+            };
+            let includes: Vec<(usize, Position, Option<String>)> = document
+                .root()
+                .descendants_or_self()
+                .filter(|node| schematron_name(node) == Some("include"))
+                .map(|node| (node.span().start, node.position(), attribute(&node, "href")))
+                .collect();
+            for (offset, position, href) in includes {
+                let target = match href.as_deref().map(|href| resolve(&file, href)) {
+                    None => Err(ProblemKind::Invalid("include without href".into())),
+                    Some(Err(kind)) => Err(kind),
+                    Some(Ok(target)) if self.documents.contains_key(&target) => Ok(target),
+                    Some(Ok(target)) => self.read(&target, files).map(|()| {
+                        waiting.push(target.clone());
+                        target
+                    }),
+                };
+                let target = target.map_err(|kind| {
+                    self.problems.push(Problem {
+                        file: file.clone(),
+                        position: Some(position),
+                        kind,
+                    });
+                });
+                self.targets.insert((file.clone(), offset), target.ok());
+            }
+        }
+    }
+
+    fn read(&mut self, name: &str, files: &'a Files<'_>) -> Result<(), ProblemKind> {
+        if self.documents.len() > MAX_INCLUDED {
+            let construct = format!("more than {MAX_INCLUDED} included files");
+            return Err(ProblemKind::Unsupported(construct));
+        }
+        let bytes = files
+            .get(name)
+            .map(|bytes| &**bytes)
+            .ok_or_else(|| ProblemKind::MissingFile(name.into()))?;
+        match Document::parse(bytes, &limits()) {
+            Ok(document) => {
+                self.documents.insert(name.into(), document);
+                Ok(())
+            }
+            Err(error) => {
+                self.problems.push(Problem {
+                    file: name.into(),
+                    position: Some(error.position()),
+                    kind: ProblemKind::Unreadable(error.to_string()),
+                });
+                Err(ProblemKind::Invalid(format!(
+                    "the file {name} cannot be read"
+                )))
+            }
+        }
+    }
+
+    /// The element children, with each `include` replaced by the root element
+    /// of the file it names, and the file of each. An include that cannot be
+    /// used gives nothing; that is a problem already. `trail` holds the files
+    /// on the way, so that a file that includes itself is found.
+    fn children<'d>(
+        &'d self,
+        file: &str,
+        node: &Node<'d, 'd>,
+        trail: &mut Vec<String>,
+        cycles: &mut Vec<(String, Position)>,
+    ) -> Vec<(String, Node<'d, 'd>)> {
+        let mut found = Vec::new();
+        for child in elements(node) {
+            if schematron_name(&child) != Some("include") {
+                found.push((file.to_owned(), child));
+                continue;
+            }
+            let key = (file.to_owned(), child.span().start);
+            let Some(Some(target)) = self.targets.get(&key) else {
+                continue;
+            };
+            if trail.contains(target) {
+                cycles.push((file.to_owned(), child.position()));
+                continue;
+            }
+            let Some(document) = self.documents.get(target) else {
+                continue;
+            };
+            let root = document.root_element();
+            if schematron_name(&root) == Some("include") {
+                // An included include is followed like any other.
+                trail.push(target.clone());
+                let wrapper = document.root();
+                found.extend(self.children(target, &wrapper, trail, cycles));
+                trail.pop();
+            } else {
+                found.push((target.clone(), root));
+            }
+        }
+        found
+    }
+
+    /// The abstract patterns by `id`, wherever they stand.
+    fn abstracts<'d>(
+        &'d self,
+        file: &str,
+        root: &Node<'d, 'd>,
+    ) -> BTreeMap<String, (String, Node<'d, 'd>)> {
+        let mut found = BTreeMap::new();
+        let mut trail = vec![file.to_owned()];
+        for (file, node) in self.children(file, root, &mut trail, &mut Vec::new()) {
+            let is_abstract = attribute(&node, "abstract").as_deref() == Some("true");
+            if let Some(id) = attribute(&node, "id")
+                && schematron_name(&node) == Some("pattern")
+                && is_abstract
+            {
+                found.entry(id).or_insert((file, node));
+            }
+        }
+        found
+    }
+
+    /// Counts what stands in the files. This knows nothing of the compiler, so
+    /// that a rule that gets lost there is noticed. An abstract pattern counts
+    /// once for each pattern that uses it. `trail` holds the files on the way,
+    /// and `depth` ends a pattern that uses itself through a nested one.
+    fn tally<'d>(
+        &'d self,
+        file: &str,
+        node: &Node<'d, 'd>,
+        abstracts: &BTreeMap<String, (String, Node<'d, 'd>)>,
+        tally: &mut Tally,
+    ) {
+        self.tally_within(file, node, abstracts, tally, &mut vec![file.to_owned()], 0);
+    }
+
+    fn tally_within<'d>(
+        &'d self,
+        file: &str,
+        node: &Node<'d, 'd>,
+        abstracts: &BTreeMap<String, (String, Node<'d, 'd>)>,
+        tally: &mut Tally,
+        trail: &mut Vec<String>,
+        depth: usize,
+    ) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        match schematron_name(node) {
+            Some("pattern") if attribute(node, "abstract").as_deref() == Some("true") => return,
+            Some("pattern") => {
+                tally.patterns += 1;
+                if let Some((base_file, base)) =
+                    attribute(node, "is-a").and_then(|id| abstracts.get(&id))
+                {
+                    self.tally_children(base_file, base, abstracts, tally, trail, depth);
+                }
+            }
+            Some("rule") => tally.rules.push(0),
             Some("assert" | "report") => {
-                source.checks += 1;
-                if let Some(checks) = source.rules.last_mut() {
+                tally.checks += 1;
+                if tally.checks == MAX_ASSERTIONS + 1 {
+                    tally.beyond = Some((file.to_owned(), node.position()));
+                }
+                if let Some(checks) = tally.rules.last_mut() {
                     *checks += 1;
                 }
             }
             _ => {}
         }
+        self.tally_children(file, node, abstracts, tally, trail, depth);
     }
-    source
+
+    fn tally_children<'d>(
+        &'d self,
+        file: &str,
+        node: &Node<'d, 'd>,
+        abstracts: &BTreeMap<String, (String, Node<'d, 'd>)>,
+        tally: &mut Tally,
+        trail: &mut Vec<String>,
+        depth: usize,
+    ) {
+        for (child_file, child) in self.children(file, node, trail, &mut Vec::new()) {
+            let entered = child_file != file;
+            if entered {
+                trail.push(child_file.clone());
+            }
+            self.tally_within(&child_file, &child, abstracts, tally, trail, depth + 1);
+            if entered {
+                trail.pop();
+            }
+        }
+    }
 }
 
-/// The assertions and reports in document order.
-fn checks<'a>(document: &'a Document<'a>) -> impl Iterator<Item = Node<'a, 'a>> {
-    let nodes = document.root().descendants_or_self();
-    nodes.filter(|node| matches!(schematron_name(node), Some("assert" | "report")))
+/// The name of an included file: `href` relative to the folder of the file
+/// that includes it. It must stay among the files that were given.
+fn resolve(file: &str, href: &str) -> Result<String, ProblemKind> {
+    let outside =
+        || ProblemKind::Unsupported(format!("include of {href:?}, which is not a relative path"));
+    if href.is_empty() || href.contains([':', '#', '?', '\\']) || href.starts_with('/') {
+        return Err(outside());
+    }
+    let mut parts: Vec<&str> = file.split('/').collect();
+    parts.pop();
+    for part in href.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if parts.pop().is_none() {
+                    return Err(ProblemKind::Unsupported(format!(
+                        "include of {href:?}, which leaves the files of the rules"
+                    )));
+                }
+            }
+            part => parts.push(part),
+        }
+    }
+    Ok(parts.join("/"))
 }
 
-struct Compiler<'a> {
-    file: &'a str,
-    files: &'a BTreeMap<String, Vec<u8>>,
+/// A `let` of the schema or of a pattern.
+struct Declared {
+    name: String,
+    value: Option<String>,
+    file: String,
+    position: Position,
+}
+
+struct Compiler<'d, 'a: 'd> {
+    /// The file of the element that is being compiled.
+    file: String,
+    files: &'a Files<'a>,
+    sources: &'d Sources<'a>,
+    abstracts: BTreeMap<String, (String, Node<'d, 'd>)>,
     namespaces: BTreeMap<String, String>,
     /// The code lists in use. `None` for one that is missing or unreadable.
     lists: BTreeMap<String, Option<&'a [u8]>>,
     problems: Vec<Problem>,
     rules: Vec<Rule>,
     patterns: usize,
-    skipped: Skipped,
+    /// The patterns with an `id`, and where.
+    pattern_ids: BTreeMap<String, Position>,
+    globals: Vec<Global>,
+    global_names: Vec<String>,
+    deviations: Vec<Deviation>,
+    skipped: Tally,
+    /// The parameters of each instance, read once, by file and byte offset.
+    params: BTreeMap<(String, usize), Params>,
 }
 
-impl<'a> Compiler<'a> {
+/// The parameters of an instance of an abstract pattern.
+type Params = BTreeMap<String, String>;
+
+impl<'d, 'a: 'd> Compiler<'d, 'a> {
     fn report(&mut self, node: &Node<'_, '_>, kind: ProblemKind) {
         self.report_at(node.position(), kind);
     }
 
     fn report_at(&mut self, position: Position, kind: ProblemKind) {
         self.problems.push(Problem {
-            file: self.file.into(),
+            file: self.file.clone(),
             position: Some(position),
             kind,
         });
@@ -179,42 +527,79 @@ impl<'a> Compiler<'a> {
 
     /// An element that is not known at its place. What is inside is not
     /// compiled, but counted.
-    fn unsupported(&mut self, node: &Node<'_, '_>) {
+    fn unsupported(&mut self, node: &Node<'d, 'd>) {
         let construct = match node.parent() {
             Some(parent) => format!("{} in {}", display(node), display(&parent)),
             None => display(node),
         };
         self.report(node, ProblemKind::Unsupported(construct));
-        for inner in node.descendants_or_self() {
-            match schematron_name(&inner) {
-                Some("pattern") => self.skipped.patterns += 1,
-                Some("rule") => self.skipped.rules += 1,
-                Some("assert" | "report") => self.skipped.checks += 1,
-                _ => {}
-            }
-        }
+        let mut skipped = Tally::default();
+        let file = self.file.clone();
+        self.sources
+            .tally(&file, node, &self.abstracts, &mut skipped);
+        self.skipped.patterns += skipped.patterns;
+        self.skipped.rules.extend(skipped.rules);
+        self.skipped.checks += skipped.checks;
     }
 
-    fn schema(&mut self, root: &Node<'_, '_>) {
-        self.plain(root, &["queryBinding", "schemaVersion"]);
+    /// The children with includes followed. A file that includes itself is a
+    /// problem.
+    fn children(&mut self, node: &Node<'d, 'd>) -> Vec<(String, Node<'d, 'd>)> {
+        let mut trail = vec![self.file.clone()];
+        let mut cycles = Vec::new();
+        let children = self
+            .sources
+            .children(&self.file, node, &mut trail, &mut cycles);
+        for (file, position) in cycles {
+            self.problems.push(Problem {
+                file,
+                position: Some(position),
+                kind: ProblemKind::Invalid("a file includes itself".into()),
+            });
+        }
+        children
+    }
+
+    /// Runs `compile` with `file` as the current file.
+    fn within<T>(&mut self, file: &str, compile: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = std::mem::replace(&mut self.file, file.to_owned());
+        let result = compile(self);
+        self.file = outer;
+        result
+    }
+
+    fn schema(&mut self, file: &str, root: &Node<'d, 'd>) {
+        self.plain(root, &["queryBinding", "schemaVersion", "defaultPhase"]);
+        let children = self.children(root);
         // Declarations apply to the whole file, wherever they stand.
-        for node in elements(root).filter(|node| schematron_name(node) == Some("ns")) {
-            self.namespace(&node);
-        }
-        for node in elements(root) {
-            match schematron_name(&node) {
-                Some("ns") => {}
-                Some("title") => {
-                    self.known_attributes(&node, &[]);
-                    elements(&node).for_each(|child| self.unsupported(&child));
-                }
-                Some("pattern") => self.pattern(&node),
-                _ => self.unsupported(&node),
+        for (file, node) in &children {
+            if schematron_name(node) == Some("ns") {
+                self.within(file, |this| this.namespace(node));
             }
         }
+        self.declare_globals(&children);
+
+        let mut phases = Vec::new();
+        for (file, node) in &children {
+            self.within(file, |this| match schematron_name(node) {
+                Some("ns" | "let") => {}
+                Some("title") => {
+                    this.known_attributes(node, &[]);
+                    elements(node).for_each(|child| this.unsupported(&child));
+                }
+                Some("pattern") => this.pattern(node),
+                Some("phase") => phases.push((file.clone(), *node)),
+                _ => this.unsupported(node),
+            });
+        }
+        for (file, node) in &phases {
+            self.within(file, |this| this.phase(node));
+        }
+        let default = attribute(root, "defaultPhase");
+        self.within(file, |this| this.default_phase(root, default, &phases));
     }
 
-    fn namespace(&mut self, node: &Node<'_, '_>) {
+    fn namespace(&mut self, node: &Node<'d, 'd>) {
         self.plain(node, &["prefix", "uri"]);
         elements(node).for_each(|child| self.unsupported(&child));
         let (Some(prefix), Some(uri)) = (attribute(node, "prefix"), attribute(node, "uri")) else {
@@ -233,66 +618,375 @@ impl<'a> Compiler<'a> {
         self.namespaces.insert(prefix, uri);
     }
 
-    fn pattern(&mut self, node: &Node<'_, '_>) {
-        let number = self.patterns;
-        self.patterns += 1;
-        let first = self.rules.len();
-        let mut usable = self.plain(node, &[]);
-        for child in elements(node) {
-            if schematron_name(&child) == Some("rule") {
-                self.rule(&child, number);
-            } else {
-                self.unsupported(&child);
-                usable = false;
+    /// Collects the `let`s of the schema and of its patterns, which are global
+    /// in XSLT, and compiles them with all of their names in scope.
+    fn declare_globals(&mut self, children: &[(String, Node<'d, 'd>)]) {
+        let mut declared = Vec::new();
+        for (file, node) in children {
+            match schematron_name(node) {
+                Some("let") => declared.push(self.within(file, |this| this.declared(node, None))),
+                Some("pattern") if attribute(node, "abstract").as_deref() != Some("true") => {
+                    // The `let`s of an instance come from its abstract pattern.
+                    let (file, body, params) = match attribute(node, "is-a") {
+                        Some(id) => match self.abstracts.get(&id).cloned() {
+                            Some((base, body)) => {
+                                let params = self.within(file, |this| this.params(node));
+                                (base, body, Some(params))
+                            }
+                            None => continue,
+                        },
+                        None => (file.clone(), *node, None),
+                    };
+                    self.within(&file, |this| {
+                        for (file, child) in this.children(&body) {
+                            if schematron_name(&child) == Some("let") {
+                                let found = this
+                                    .within(&file, |this| this.declared(&child, params.as_ref()));
+                                declared.push(found);
+                            }
+                        }
+                    });
+                }
+                _ => {}
             }
         }
-        // It could concern any rule of the pattern.
-        if !usable {
-            let rules = self.rules.iter_mut().skip(first);
-            rules.for_each(|rule| rule.selector = None);
+        for found in &declared {
+            if self.global_names.contains(&found.name) {
+                let message = format!("the variable ${} is declared twice", found.name);
+                self.problems.push(Problem {
+                    file: found.file.clone(),
+                    position: Some(found.position),
+                    kind: ProblemKind::Invalid(message),
+                });
+            }
+            self.global_names.push(found.name.clone());
+        }
+        let names: Vec<String> = self.global_names.clone();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        for found in declared {
+            let value = self.within(&found.file, |this| {
+                let Some(source) = &found.value else {
+                    return Err(GapReason::Unsupported);
+                };
+                let compiled = Expression::compile(source, &this.scope(&names));
+                this.compiled_at(found.position, "value", "let", compiled)
+            });
+            let references = value
+                .as_ref()
+                .map(|value| value.variables(names.len()))
+                .unwrap_or_default();
+            self.globals.push(Global {
+                name: found.name,
+                value,
+                references,
+                file: found.file,
+                position: found.position,
+            });
         }
     }
 
-    fn rule(&mut self, node: &Node<'_, '_>, pattern: usize) {
-        let mut usable = self.plain(node, &["context"]);
-        let context = attribute(node, "context").unwrap_or_default();
-        let selector = self.selector(node, &context);
+    /// A `let` with its value as written, after the parameters of an abstract
+    /// pattern. Without a usable value, the variable has no value.
+    fn declared(&mut self, node: &Node<'d, 'd>, params: Option<&Params>) -> Declared {
+        let usable = self.plain(node, &["name", "value"]);
+        let children = elements(node).count() > 0;
+        elements(node).for_each(|child| self.unsupported(&child));
+        let name = attribute(node, "name").unwrap_or_default();
+        if name.is_empty() {
+            self.report(node, ProblemKind::Invalid("let without name".into()));
+        }
+        let value = attribute(node, "value").map(|value| substitute(&value, params));
+        if value.is_none() && !children {
+            self.report(node, ProblemKind::Invalid("let without value".into()));
+        }
+        Declared {
+            name,
+            value: value.filter(|_| usable && !children),
+            file: self.file.clone(),
+            position: node.position(),
+        }
+    }
 
-        let mut names: Vec<String> = Vec::new();
+    /// The order in which the global variables are evaluated, each after those
+    /// it refers to. Variables in a cycle are a problem, and have no value;
+    /// those that refer to them have none either when the rules run.
+    fn order(&mut self) -> Vec<usize> {
+        let references: Vec<BTreeSet<usize>> = self
+            .globals
+            .iter()
+            .map(|it| it.references.clone())
+            .collect();
+        let mut order = Vec::new();
+        let mut done = vec![false; references.len()];
+        let mut path = Vec::new();
+        let mut cyclic = BTreeSet::new();
+        for start in 0..references.len() {
+            visit(
+                start,
+                &references,
+                &mut done,
+                &mut path,
+                &mut cyclic,
+                &mut order,
+            );
+        }
+        for index in cyclic {
+            if let Some(global) = self.globals.get_mut(index) {
+                let message = format!("the variable ${} depends on itself", global.name);
+                global.value = Err(GapReason::Unsupported);
+                self.problems.push(Problem {
+                    file: global.file.clone(),
+                    position: Some(global.position),
+                    kind: ProblemKind::Invalid(message),
+                });
+            }
+        }
+        order
+    }
+
+    fn pattern(&mut self, node: &Node<'d, 'd>) {
+        let usable = self.plain(node, &["id", "abstract", "is-a"]);
+        match attribute(node, "abstract").as_deref() {
+            // Compiled for each pattern that uses it.
+            Some("true") => {
+                if attribute(node, "id").is_none() {
+                    let message = "an abstract pattern without id";
+                    self.report(node, ProblemKind::Invalid(message.into()));
+                }
+                if attribute(node, "is-a").is_some() {
+                    let message = "an abstract pattern with is-a";
+                    self.report(node, ProblemKind::Invalid(message.into()));
+                }
+                return;
+            }
+            None | Some("false") => {}
+            Some(other) => {
+                let message = format!("abstract={other:?}");
+                self.report(node, ProblemKind::Invalid(message));
+            }
+        }
+        let number = self.patterns;
+        self.patterns += 1;
+        if let Some(id) = attribute(node, "id")
+            && self
+                .pattern_ids
+                .insert(id.clone(), node.position())
+                .is_some()
+        {
+            let message = format!("the pattern id {id} is used twice");
+            self.report(node, ProblemKind::Invalid(message));
+        }
+        let first = self.rules.len();
+        let mut usable = usable;
+        match attribute(node, "is-a") {
+            Some(id) => {
+                let params = self.params(node);
+                for (_, child) in self.children(node) {
+                    if schematron_name(&child) != Some("param") {
+                        self.unsupported(&child);
+                        usable = false;
+                    }
+                }
+                match self.abstracts.get(&id).cloned() {
+                    Some((file, body)) => {
+                        usable &=
+                            self.within(&file, |this| this.body(&body, number, Some(&params)));
+                    }
+                    None => {
+                        let message = format!("the abstract pattern {id} is not there");
+                        self.report(node, ProblemKind::Invalid(message));
+                    }
+                }
+            }
+            None => usable &= self.body(node, number, None),
+        }
+        let id = attribute(node, "id");
+        for rule in self.rules.iter_mut().skip(first) {
+            rule.pattern_id.clone_from(&id);
+            // It could concern any rule of the pattern.
+            if !usable {
+                rule.selector = None;
+            }
+        }
+    }
+
+    /// The rules of a pattern, or of an abstract pattern for one instance.
+    fn body(&mut self, node: &Node<'d, 'd>, pattern: usize, params: Option<&Params>) -> bool {
+        let mut usable = true;
+        for (file, child) in self.children(node) {
+            self.within(&file, |this| match schematron_name(&child) {
+                Some("rule") => this.rule(&child, pattern, params),
+                // Global, and compiled before.
+                Some("let") => {}
+                _ => {
+                    this.unsupported(&child);
+                    usable = false;
+                }
+            });
+        }
+        usable
+    }
+
+    /// The parameters of an instance. A duplicated name is a problem, except
+    /// the one known case, where the first declaration counts.
+    fn params(&mut self, node: &Node<'d, 'd>) -> Params {
+        let key = (self.file.clone(), node.span().start);
+        if let Some(known) = self.params.get(&key) {
+            return known.clone();
+        }
+        let params = self.read_params(node);
+        self.params.insert(key, params.clone());
+        params
+    }
+
+    fn read_params(&mut self, node: &Node<'d, 'd>) -> Params {
+        let mut params = Params::new();
+        let pattern = attribute(node, "id").unwrap_or_default();
+        let base = attribute(node, "is-a").unwrap_or_default();
+        for child in elements(node).filter(|it| schematron_name(it) == Some("param")) {
+            self.plain(&child, &["name", "value"]);
+            let (Some(name), Some(value)) = (attribute(&child, "name"), attribute(&child, "value"))
+            else {
+                let message = "param without name or value";
+                self.report(&child, ProblemKind::Invalid(message.into()));
+                continue;
+            };
+            // The name is a token: white space around it is no part of it, as
+            // in `name="Seller "`.
+            let name = name.trim_matches(is_space).to_owned();
+            if name.is_empty() || name.contains(is_space) {
+                let message = format!("the parameter name {name:?} is not a name");
+                self.report(&child, ProblemKind::Invalid(message));
+                continue;
+            }
+            if let std::collections::btree_map::Entry::Vacant(entry) = params.entry(name.clone()) {
+                entry.insert(value);
+                continue;
+            }
+            if (pattern.as_str(), base.as_str(), name.as_str()) == KNOWN_DUPLICATE {
+                self.deviations.push(Deviation {
+                    file: self.file.clone(),
+                    position: child.position(),
+                    message: format!(
+                        "the parameter {name} is declared twice; the first declaration is used, as by the KoSIT validator"
+                    ),
+                });
+            } else {
+                let message = format!("the parameter {name} is declared twice");
+                self.report(&child, ProblemKind::Invalid(message));
+            }
+        }
+        params
+    }
+
+    fn phase(&mut self, node: &Node<'d, 'd>) {
+        self.plain(node, &["id"]);
+        if attribute(node, "id").is_none() {
+            self.report(node, ProblemKind::Invalid("phase without id".into()));
+        }
+        for child in elements(node) {
+            if schematron_name(&child) != Some("active") {
+                self.unsupported(&child);
+                continue;
+            }
+            self.plain(&child, &["pattern"]);
+            elements(&child).for_each(|inner| self.unsupported(&inner));
+            let pattern = attribute(&child, "pattern").unwrap_or_default();
+            if !self.pattern_ids.contains_key(&pattern) {
+                let message = format!("the phase names a pattern {pattern:?} that is not there");
+                self.report(&child, ProblemKind::Invalid(message));
+            }
+        }
+    }
+
+    /// Without a default phase, or with `#ALL`, all patterns are active. Only a
+    /// default phase that makes all of them active is supported.
+    fn default_phase(
+        &mut self,
+        root: &Node<'d, 'd>,
+        default: Option<String>,
+        phases: &[(String, Node<'d, 'd>)],
+    ) {
+        let Some(default) = default.filter(|name| name != "#ALL") else {
+            return;
+        };
+        let phase = phases
+            .iter()
+            .find(|(_, node)| attribute(node, "id").as_deref() == Some(default.as_str()));
+        let Some((_, phase)) = phase else {
+            let message = format!("the default phase {default} is not there");
+            self.report(root, ProblemKind::Invalid(message));
+            return;
+        };
+        let active: BTreeSet<String> = elements(phase)
+            .filter_map(|child| attribute(&child, "pattern"))
+            .collect();
+        let all = self.pattern_ids.len() == self.patterns
+            && self.pattern_ids.keys().all(|id| active.contains(id));
+        if !all {
+            let construct = "a default phase that leaves patterns out";
+            self.report(root, ProblemKind::Unsupported(construct.into()));
+        }
+    }
+
+    fn rule(&mut self, node: &Node<'d, 'd>, pattern: usize, params: Option<&Params>) {
+        let mut usable = self.plain(node, &["context", "flag"]);
+        // The flag of a rule says nothing about the level of a failure.
+        if let Some(flag) = attribute(node, "flag") {
+            self.severity(node, Some(&flag));
+        }
+        let context = substitute(&attribute(node, "context").unwrap_or_default(), params);
+        let (selector, selector_globals) = match self.selector(node, &context) {
+            Some(selector) => {
+                let globals = selector.variables(self.global_names.len());
+                (Some(selector), globals)
+            }
+            None => (None, BTreeSet::new()),
+        };
+
+        let mut names: Vec<String> = self.global_names.clone();
         let mut variables = Vec::new();
         // Set once a variable has a problem. Later tests could use it.
         let mut broken = false;
         let mut checks = Vec::new();
-        for child in elements(node) {
-            match schematron_name(&child) {
-                Some("let") => match self.variable(&child, &names) {
+        for (file, child) in self.children(node) {
+            self.within(&file, |this| match schematron_name(&child) {
+                Some("let") => match this.variable(&child, &names, params) {
                     Some((name, value)) if !broken => {
+                        let globals = value.variables(this.global_names.len());
                         names.push(name);
-                        variables.push(value);
+                        variables.push(Local { value, globals });
                     }
                     Some(_) => {}
                     None => broken = true,
                 },
-                Some("assert") => checks.push(self.check(&child, &context, &names, broken, false)),
-                Some("report") => checks.push(self.check(&child, &context, &names, broken, true)),
+                Some(kind @ ("assert" | "report")) => {
+                    let report = kind == "report";
+                    checks.push(this.check(&child, &context, &names, broken, report, params));
+                }
                 _ => {
-                    self.unsupported(&child);
+                    this.unsupported(&child);
                     usable = false;
                 }
-            }
+            });
         }
         self.rules.push(Rule {
             pattern,
+            pattern_id: None,
             context,
+            file: self.file.clone(),
             position: node.position(),
             selector: selector.filter(|_| usable),
+            selector_globals,
             variables,
             checks,
         });
     }
 
     fn selector(&mut self, node: &Node<'_, '_>, context: &str) -> Option<Selector> {
-        let compiled = Selector::compile(context, &self.scope(&[]));
+        let names = self.global_names.clone();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let compiled = Selector::compile(context, &self.scope(&names));
         let selector = self.compiled(node, "context", compiled).ok()?;
         let lists = selector
             .documents()
@@ -303,7 +997,12 @@ impl<'a> Compiler<'a> {
         Some(selector)
     }
 
-    fn variable(&mut self, node: &Node<'_, '_>, names: &[String]) -> Option<(String, Expression)> {
+    fn variable(
+        &mut self,
+        node: &Node<'d, 'd>,
+        names: &[String],
+        params: Option<&Params>,
+    ) -> Option<(String, Expression)> {
         let usable = self.plain(node, &["name", "value"]);
         let children = elements(node).count() > 0;
         elements(node).for_each(|child| self.unsupported(&child));
@@ -311,49 +1010,124 @@ impl<'a> Compiler<'a> {
             self.report(node, ProblemKind::Invalid("let without name".into()));
             return None;
         };
-        let value = self.expression(node, "value", names, false).ok()?;
+        let value = self.expression(node, "value", names, false, params).ok()?;
         (usable && !children).then_some((name, value))
+    }
+
+    /// The level of a failure. `None`, with a problem, for a flag that is not
+    /// known.
+    fn severity(&mut self, node: &Node<'_, '_>, flag: Option<&str>) -> Option<Severity> {
+        match flag {
+            None | Some("fatal") => Some(Severity::Error),
+            Some("warning") => Some(Severity::Warning),
+            Some("information") => Some(Severity::Information),
+            Some(other) => {
+                let construct = format!("flag={other:?}");
+                self.report(node, ProblemKind::Unsupported(construct));
+                None
+            }
+        }
     }
 
     fn check(
         &mut self,
-        node: &Node<'_, '_>,
+        node: &Node<'d, 'd>,
         context: &str,
         names: &[String],
         broken: bool,
         fails_if: bool,
+        params: Option<&Params>,
     ) -> Check {
         let mut usable = self.known_attributes(node, &["id", "test", "flag"]);
-        for child in elements(node) {
-            self.unsupported(&child);
-            usable = false;
-        }
-        let severity = match attribute(node, "flag").as_deref() {
-            None => Severity::Error,
-            Some("warning") => Severity::Warning,
-            Some(other) => {
-                let construct = format!("flag={other:?}");
-                self.report(node, ProblemKind::Unsupported(construct));
-                Severity::Error
-            }
-        };
-        let expression = self.expression(node, "test", names, broken);
-        let test = attribute(node, "test").unwrap_or_default();
+        let flag = attribute(node, "flag");
+        // A flag that is not known is a problem; the check counts as an error.
+        let severity = self.severity(node, flag.as_deref());
+        let (parts, parts_usable) = self.message(node, names, broken, params);
+        usable &= parts_usable;
+        let expression = self.expression(node, "test", names, broken, params);
+        let test = substitute(&attribute(node, "test").unwrap_or_default(), params);
         let id = attribute(node, "id");
+        let mut globals = BTreeSet::new();
+        for found in expression.iter() {
+            globals.extend(found.variables(self.global_names.len()));
+        }
+        for part in &parts {
+            if let Part::Value(found) = part {
+                globals.extend(found.variables(self.global_names.len()));
+            }
+        }
         Check {
             id_is_generated: id.is_none(),
             id: id.unwrap_or_else(|| generated_id(context, &test)),
-            severity,
-            message: collapse(&node.string_value()),
+            severity: severity.unwrap_or(Severity::Error),
+            message: collapse(&static_text(&parts)),
+            parts,
             test,
             position: node.position(),
             fails_if,
+            globals,
             expression: if usable {
                 expression
             } else {
                 expression.and(Err(GapReason::Unsupported))
             },
         }
+    }
+
+    /// The text of a check, with `value-of` and `name` compiled. Returns
+    /// whether all of it can be used.
+    fn message(
+        &mut self,
+        node: &Node<'d, 'd>,
+        names: &[String],
+        broken: bool,
+        params: Option<&Params>,
+    ) -> (Vec<Part>, bool) {
+        let mut parts = Vec::new();
+        let mut usable = true;
+        for child in node.children() {
+            match child.kind() {
+                NodeKind::Text => parts.push(Part::Text(child.string_value().into_owned())),
+                NodeKind::Element => match schematron_name(&child) {
+                    Some("value-of") => {
+                        usable &= self.plain(&child, &["select"]);
+                        for inner in elements(&child) {
+                            self.unsupported(&inner);
+                            usable = false;
+                        }
+                        match self.expression(&child, "select", names, broken, params) {
+                            Ok(select) => parts.push(Part::Value(select)),
+                            Err(_) => usable = false,
+                        }
+                    }
+                    Some("name") => {
+                        usable &= self.plain(&child, &["path"]);
+                        for inner in elements(&child) {
+                            self.unsupported(&inner);
+                            usable = false;
+                        }
+                        if attribute(&child, "path").is_some() {
+                            match self.expression(&child, "path", names, broken, params) {
+                                Ok(path) => parts.push(Part::NameOf(path)),
+                                Err(_) => usable = false,
+                            }
+                        } else {
+                            parts.push(Part::Name);
+                        }
+                    }
+                    _ => {
+                        let construct = match child.parent() {
+                            Some(parent) => format!("{} in {}", display(&child), display(&parent)),
+                            None => display(&child),
+                        };
+                        self.report(&child, ProblemKind::Unsupported(construct));
+                        usable = false;
+                    }
+                },
+                NodeKind::Attribute | NodeKind::Document => {}
+            }
+        }
+        (parts, usable)
     }
 
     /// Compiles the expression in an attribute. Without a problem of its own,
@@ -364,6 +1138,7 @@ impl<'a> Compiler<'a> {
         name: &str,
         names: &[String],
         broken: bool,
+        params: Option<&Params>,
     ) -> Result<Expression, GapReason> {
         if broken {
             return Err(GapReason::Unsupported);
@@ -373,6 +1148,7 @@ impl<'a> Compiler<'a> {
             self.report(node, ProblemKind::Invalid(message));
             return Err(GapReason::Unsupported);
         };
+        let source = substitute(&source, params);
         let compiled = Expression::compile(&source, &self.scope(&names_of(names)));
         let expression = self.compiled(node, name, compiled)?;
         let lists = expression
@@ -397,8 +1173,19 @@ impl<'a> Compiler<'a> {
         name: &str,
         result: Result<T, CompileError>,
     ) -> Result<T, GapReason> {
+        let element = display(node);
+        self.compiled_at(node.position(), name, &element, result)
+    }
+
+    fn compiled_at<T>(
+        &mut self,
+        position: Position,
+        name: &str,
+        element: &str,
+        result: Result<T, CompileError>,
+    ) -> Result<T, GapReason> {
         result.map_err(|error| {
-            let place = format!("in {name} of {} at byte {}", display(node), error.offset);
+            let place = format!("in {name} of {element} at byte {}", error.offset);
             let kind = match error.kind {
                 CompileErrorKind::Invalid(message) => {
                     ProblemKind::Invalid(format!("{message}, {place}"))
@@ -410,7 +1197,7 @@ impl<'a> Compiler<'a> {
                     ProblemKind::Unsupported(format!("more than the limit of {limit}, {place},"))
                 }
             };
-            self.report(node, kind);
+            self.report_at(position, kind);
             GapReason::Unsupported
         })
     }
@@ -496,6 +1283,34 @@ impl<'a> Compiler<'a> {
     }
 }
 
+/// Depth-first, so that each variable comes after those it refers to. Every
+/// variable on a cycle is marked.
+fn visit(
+    index: usize,
+    references: &[BTreeSet<usize>],
+    done: &mut [bool],
+    path: &mut Vec<usize>,
+    cyclic: &mut BTreeSet<usize>,
+    order: &mut Vec<usize>,
+) {
+    if done.get(index).copied().unwrap_or(true) {
+        return;
+    }
+    if let Some(at) = path.iter().position(|it| *it == index) {
+        cyclic.extend(path[at..].iter().copied());
+        return;
+    }
+    path.push(index);
+    for reference in references.get(index).into_iter().flatten() {
+        visit(*reference, references, done, path, cyclic, order);
+    }
+    path.pop();
+    if let Some(flag) = done.get_mut(index) {
+        *flag = true;
+    }
+    order.push(index);
+}
+
 /// Why a code list gives no values.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum ListError {
@@ -547,12 +1362,51 @@ pub(super) fn list_values(
     values.collect()
 }
 
+/// Replaces each `$name` of a parameter by its value, as text. A name is taken
+/// as long as it goes, so that `$a-b` is never read as `$a`; a name that is not
+/// a parameter stays, as a variable.
+fn substitute(text: &str, params: Option<&Params>) -> String {
+    let Some(params) = params else {
+        return text.to_owned();
+    };
+    let mut result = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('$') {
+        result.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let length = after
+            .char_indices()
+            .find(|(_, c)| !(c.is_alphanumeric() || matches!(c, '-' | '_' | '.')))
+            .map_or(after.len(), |(index, _)| index);
+        let name = &after[..length];
+        match params.get(name) {
+            Some(value) => result.push_str(value),
+            None => {
+                result.push('$');
+                result.push_str(name);
+            }
+        }
+        rest = &after[length..];
+    }
+    result.push_str(rest);
+    result
+}
+
+/// The text of a message without its computed parts.
+fn static_text(parts: &[Part]) -> String {
+    let texts = parts.iter().filter_map(|part| match part {
+        Part::Text(text) => Some(text.as_str()),
+        _ => None,
+    });
+    texts.collect()
+}
+
 fn names_of(names: &[String]) -> Vec<&str> {
     names.iter().map(String::as_str).collect()
 }
 
 /// The local name of an element of Schematron.
-fn schematron_name<'a>(node: &Node<'a, 'a>) -> Option<&'a str> {
+fn schematron_name<'a>(node: &Node<'a, '_>) -> Option<&'a str> {
     let name = node.name().filter(|_| node.kind() == NodeKind::Element)?;
     (name.namespace == Some(SCHEMATRON)).then_some(name.local)
 }
@@ -565,7 +1419,7 @@ fn display(node: &Node<'_, '_>) -> String {
     }
 }
 
-fn collapse(text: &str) -> String {
+pub(super) fn collapse(text: &str) -> String {
     let words: Vec<_> = text
         .split([' ', '\t', '\r', '\n'])
         .filter(|it| !it.is_empty())

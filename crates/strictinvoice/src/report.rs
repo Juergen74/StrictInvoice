@@ -107,7 +107,8 @@ impl ValidationReport {
         &self.failures
     }
 
-    /// In the same order. They do not change the status.
+    /// Warnings and information, in the same order. They do not change the
+    /// status; [`Finding::severity`] tells them apart.
     pub fn warnings(&self) -> &[Finding] {
         &self.warnings
     }

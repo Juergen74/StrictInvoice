@@ -41,6 +41,21 @@ const ACCEPTED: &[&str] = &[
     "//a/*[b]",
 ];
 
+/// Relative contexts and unions, with paths that select the same elements
+/// together: a relative context matches wherever its first step stands. The
+/// expressions of this crate have no union, so the paths are evaluated one by
+/// one.
+const MATCH_LIKE: &[(&str, &str)] = &[
+    ("a", "//a"),
+    ("a/b", "//a/b"),
+    ("r//b", "//r//b"),
+    ("b[. > 1]", "//b[. > 1]"),
+    ("*[b = 2]", "//*[b = 2]"),
+    ("//a | //c", "//a | //c"),
+    ("a/b | /r/b", "//a/b | /r/b"),
+    ("p:a/b | //c | a[c]", "//p:a/b | //c | //a[c]"),
+];
+
 fn compile<T, E>(
     source: &str,
     compile: impl Fn(&str, &StaticContext<'_>) -> Result<T, E>,
@@ -81,8 +96,10 @@ fn selects_the_same_elements_as_the_path() {
     let budget = Budget::new(1_000_000);
     let root = document.root();
     let mut selected = 0;
-    for source in ACCEPTED {
-        let (selector, path) = (selector(source), expression(source));
+    let like = MATCH_LIKE.iter().copied();
+    for (source, path) in ACCEPTED.iter().map(|it| (*it, *it)).chain(like) {
+        let selector = selector(source);
+        let paths: Vec<Expression> = path.split(" | ").map(expression).collect();
         let at = |node| DynamicContext {
             node: Some(node),
             variables: &[],
@@ -90,7 +107,14 @@ fn selects_the_same_elements_as_the_path() {
             budget: &budget,
             cache: None,
         };
-        let expected = path.evaluate(&at(root)).ok().and_then(|it| it.nodes());
+        let mut union = Vec::new();
+        for path in &paths {
+            let nodes = path.evaluate(&at(root)).ok().and_then(|it| it.nodes());
+            union.extend(nodes.unwrap_or_else(|| panic!("{source}: no nodes")));
+        }
+        let all = root.descendants_or_self();
+        let expected: Option<Vec<Node<'_, '_>>> =
+            Some(all.filter(|node| union.contains(node)).collect());
         let elements = root.descendants_or_self();
         let elements = elements.filter(|node| node.kind() == NodeKind::Element);
         let found: Vec<Node<'_, '_>> = elements
@@ -165,8 +189,6 @@ fn refuses_contexts_that_do_not_select_elements() {
         ("//a/@k", "context that selects attributes"),
         ("//@k", "context that selects attributes"),
         ("//@*", "wildcard @*"),
-        ("a", "relative path as context"),
-        ("a/b", "relative path as context"),
         (".", "context that is not a path"),
         ("(//a)", ""),
         ("//a[1]", "position in the path of a context"),
@@ -186,7 +208,8 @@ fn refuses_contexts_that_do_not_select_elements() {
         ("//comment()", ""),
         ("//processing-instruction()", ""),
         ("//node()", ""),
-        ("//a | //b", ""),
+        ("//a | /", "context that selects the document node"),
+        ("//a | //b[1]", "position in the path of a context"),
         ("//a/(b)", ""),
     ] {
         let error = compile(source, Selector::compile).map_err(|error| error.kind);

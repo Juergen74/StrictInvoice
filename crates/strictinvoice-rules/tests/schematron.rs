@@ -472,17 +472,6 @@ fn names_everything_that_is_not_supported() {
     // The second part says whether the rule can still answer.
     for (content, construct, answers) in [
         (
-            format!("<let name='a' value='1'/>{pattern}"),
-            "let in schema",
-            true,
-        ),
-        (format!("<phase id='p'/>{pattern}"), "phase in schema", true),
-        (
-            format!("<include href='a'/>{pattern}"),
-            "include in schema",
-            true,
-        ),
-        (
             format!("<diagnostics/>{pattern}"),
             "diagnostics in schema",
             true,
@@ -494,14 +483,24 @@ fn names_everything_that_is_not_supported() {
             true,
         ),
         (
-            format!("<phase>{pattern}</phase>{pattern}"),
-            "phase in schema",
+            format!("<pattern id='p'>{rule}</pattern><phase id='a'>{pattern}</phase>"),
+            "pattern in phase",
             true,
         ),
         (
-            in_pattern("<let name='a' value='1'/>"),
-            "let in pattern",
-            false,
+            format!("<include href='http://example.org/a.sch'/>{pattern}"),
+            "include of \"http://example.org/a.sch\", which is not a relative path",
+            true,
+        ),
+        (
+            format!("<include href='/a.sch'/>{pattern}"),
+            "include of \"/a.sch\", which is not a relative path",
+            true,
+        ),
+        (
+            format!("<include href='../a.sch'/>{pattern}"),
+            "include of \"../a.sch\", which leaves the files of the rules",
+            true,
         ),
         (
             in_pattern("<param name='a' value='1'/>"),
@@ -515,22 +514,13 @@ fn names_everything_that_is_not_supported() {
         ),
         (in_rule("<extends rule='a'/>"), "extends in rule", false),
         (in_rule("<rule context='/'/>"), "rule in rule", false),
+        (in_assert("<emph>a</emph>"), "emph in assert", false),
         (
-            in_assert("<value-of select='.'/>"),
-            "value-of in assert",
+            in_assert("<value-of select='.'><x/></value-of>"),
+            "x in value-of",
             false,
         ),
-        (in_assert("<name/>"), "name in assert", false),
-        (
-            pattern.replace("<pattern", "<pattern abstract='true'"),
-            "attribute abstract of pattern",
-            false,
-        ),
-        (
-            pattern.replace("<pattern", "<pattern is-a='a'"),
-            "attribute is-a of pattern",
-            false,
-        ),
+        (in_rule("<let name='a'><x/></let>"), "x in let", false),
         (
             pattern.replace("<rule", "<rule abstract='true'"),
             "attribute abstract of rule",
@@ -540,6 +530,11 @@ fn names_everything_that_is_not_supported() {
             pattern.replace("<rule", "<rule role='a'"),
             "attribute role of rule",
             false,
+        ),
+        (
+            pattern.replace("<rule", "<rule flag='info'"),
+            "flag=\"info\"",
+            true,
         ),
         (
             pattern.replace("<assert", "<assert role='a'"),
@@ -733,4 +728,356 @@ fn too_many_assertions_are_refused_before_any_expression_is_compiled() {
         text.get(position.byte..),
         text.rfind("<assert").and_then(|at| text.get(at..))
     );
+}
+
+const SCHEMA_START: &str = "<schema xmlns='http://purl.oclc.org/dsdl/schematron' queryBinding='xslt2'>\
+    <ns prefix='z' uri='urn:zoo'/>";
+
+/// The IDs of the failures.
+fn failed_ids(schematron: &Schematron) -> Vec<String> {
+    let failed = failures(schematron);
+    let ids = failed.iter().filter_map(|it| it.split(' ').next());
+    ids.map(str::to_owned).collect()
+}
+
+/// Compiles a set of files whose main file is `main.sch`.
+fn compile_files(list: &[(&str, &str)]) -> Schematron {
+    Schematron::compile("rules/main.sch", &files(list)).expect("a usable root element")
+}
+
+#[test]
+fn includes_files_relative_to_the_including_file() {
+    let main = format!(
+        "{SCHEMA_START}<include href='parts/patterns.sch'/><include href='./../shared/lets.sch'/></schema>"
+    );
+    let patterns = "<pattern xmlns='http://purl.oclc.org/dsdl/schematron' id='p'>\
+        <include href='rule.sch'/></pattern>";
+    let rule = "<rule xmlns='http://purl.oclc.org/dsdl/schematron' context='//z:Cage'>\
+        <assert id='big' test='@size &gt; $least'/></rule>";
+    let lets = "<let xmlns='http://purl.oclc.org/dsdl/schematron' name='least' value='3'/>";
+    let schematron = compile_files(&[
+        ("rules/main.sch", &main),
+        ("rules/parts/patterns.sch", patterns),
+        ("rules/parts/rule.sch", rule),
+        ("shared/lets.sch", lets),
+    ]);
+    assert_eq!(schematron.problems(), []);
+    assert_eq!(schematron.source_checks(), 1);
+    let [rule] = schematron.rules() else {
+        panic!("one rule");
+    };
+    assert_eq!(
+        (rule.file.as_str(), rule.pattern_id.as_deref()),
+        ("rules/parts/rule.sch", Some("p"))
+    );
+    // The cage without a size fails: an empty sequence is not greater.
+    assert_eq!(failures(&schematron), ["big Stork"]);
+}
+
+#[test]
+fn includes_that_cannot_be_used_are_problems() {
+    let main = |href: &str| format!("{SCHEMA_START}<include href='{href}'/></schema>");
+    let me = main("main.sch");
+    let found = problems(&compile_files(&[("rules/main.sch", &me)]));
+    assert!(
+        found.len() == 1 && found[0].ends_with(": a file includes itself"),
+        "{found:?}"
+    );
+
+    let missing = main("gone.sch");
+    let found = problems(&compile_files(&[("rules/main.sch", &missing)]));
+    assert!(
+        found.len() == 1 && found[0].ends_with(": the file rules/gone.sch is missing"),
+        "{found:?}"
+    );
+
+    let broken = main("broken.sch");
+    let found = problems(&compile_files(&[
+        ("rules/main.sch", &broken),
+        ("rules/broken.sch", "<rule"),
+    ]));
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with("rules/broken.sch:"), "{found:?}");
+    assert!(found[1].ends_with("the file rules/broken.sch cannot be read"));
+}
+
+#[test]
+fn a_problem_in_an_included_file_names_that_file() {
+    let main = format!("{SCHEMA_START}<include href='p.sch'/></schema>");
+    let pattern = "<pattern xmlns='http://purl.oclc.org/dsdl/schematron'>\n\
+        <rule context='//z:Cage'><assert test='unknown-function()'/></rule></pattern>";
+    let schematron = compile_files(&[("rules/main.sch", &main), ("rules/p.sch", pattern)]);
+    let found = problems(&schematron);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("rules/p.sch:2:"), "{found:?}");
+}
+
+#[test]
+fn reads_rule_files_in_iso_8859_1_with_only_ascii() {
+    let main = format!(
+        "<?xml version='1.0' encoding='ISO-8859-1'?>{SCHEMA_START}\
+         <pattern><rule context='/z:Zoo'><assert id='a' test='false()'/></rule></pattern></schema>"
+    );
+    let schematron = compile_files(&[("rules/main.sch", &main)]);
+    assert_eq!(schematron.problems(), []);
+    assert_eq!(failed_ids(&schematron), ["a"]);
+
+    // With a character beyond ASCII the bytes are read as they are, and refused.
+    let mut latin = main.clone().into_bytes();
+    let at = latin.len() - "</schema>".len();
+    latin.splice(at..at, [b'<', b'!', b'-', b'-', 0xE4, b'-', b'-', b'>']);
+    let files = BTreeMap::from([("rules/main.sch".to_owned(), latin)]);
+    let found = Schematron::compile("rules/main.sch", &files).expect_err("refused");
+    assert!(
+        matches!(&found[0].kind, ProblemKind::Unreadable(text) if text.contains("ISO-8859-1")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn phases_must_name_patterns_that_are_there() {
+    let pattern = "<pattern id='p'><rule context='/z:Zoo'><assert test='true()'/></rule></pattern>";
+    let schematron = rules(&format!(
+        "{pattern}<phase id='all'><active pattern='p'/></phase>"
+    ));
+    assert_eq!(schematron.rules().len(), 1);
+
+    let found = problems(&compile(&format!(
+        "{pattern}<phase id='x'><active pattern='q'/></phase>"
+    )));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].ends_with("the phase names a pattern \"q\" that is not there"));
+}
+
+#[test]
+fn only_a_default_phase_with_all_patterns_is_supported() {
+    let patterns = "<pattern id='p'><rule context='/z:Zoo'><assert test='true()'/></rule></pattern>\
+        <pattern id='q'><rule context='/z:Zoo'><assert test='true()'/></rule></pattern>";
+    let with_default = |default: &str, phase: &str| {
+        let text = format!(
+            "<schema xmlns='http://purl.oclc.org/dsdl/schematron' queryBinding='xslt2' \
+             defaultPhase='{default}'><ns prefix='z' uri='urn:zoo'/>{patterns}{phase}</schema>"
+        );
+        let files = files(&[("zoo.sch", &text)]);
+        let schematron = Schematron::compile("zoo.sch", &files).expect("usable");
+        problems(&schematron)
+    };
+    let both = "<phase id='both'><active pattern='p'/><active pattern='q'/></phase>";
+    assert_eq!(with_default("#ALL", ""), Vec::<String>::new());
+    assert_eq!(with_default("both", both), Vec::<String>::new());
+    let one = "<phase id='one'><active pattern='p'/></phase>";
+    let found = with_default("one", one);
+    assert!(
+        found.len() == 1
+            && found[0].ends_with("a default phase that leaves patterns out is not supported"),
+        "{found:?}"
+    );
+    let found = with_default("none", "");
+    assert!(
+        found.len() == 1 && found[0].ends_with("the default phase none is not there"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn abstract_patterns_are_compiled_for_each_instance() {
+    let schematron = rules(
+        "<pattern abstract='true' id='base'>
+          <rule context='$place'><assert id='a' test='$test'>$test failed</assert></rule>
+        </pattern>
+        <pattern is-a='base' id='cages'>
+          <param name='place ' value='//z:Cage'/><param name='test' value='@size'/>
+        </pattern>
+        <pattern is-a='base' id='animals'>
+          <param name='place' value='//z:Animal'/><param name='test' value='$test-legs = 4'/>
+        </pattern>
+        <let name='test-legs' value='4'/>",
+    );
+    let contexts: Vec<_> = schematron
+        .rules()
+        .iter()
+        .map(|rule| (rule.pattern_id.as_deref(), rule.context.as_str()))
+        .collect();
+    assert_eq!(
+        contexts,
+        [(Some("cages"), "//z:Cage"), (Some("animals"), "//z:Animal")]
+    );
+    // An abstract pattern counts once for each instance, not for itself.
+    assert_eq!(schematron.source_checks(), 2);
+    let tests: Vec<_> = schematron
+        .rules()
+        .iter()
+        .map(|rule| rule.checks[0].test.as_str())
+        .collect();
+    // A parameter is replaced by its whole name only: `$test-legs` stays.
+    assert_eq!(tests, ["@size", "$test-legs = 4"]);
+    // The text of a check is not an expression and keeps its `$`.
+    assert_eq!(schematron.rules()[0].checks[0].message, "$test failed");
+    assert_eq!(failures(&schematron), ["a Stork"]);
+}
+
+#[test]
+fn a_duplicated_parameter_is_a_problem() {
+    let base = "<pattern abstract='true' id='base'><rule context='/z:Zoo'><assert test='$t'/></rule></pattern>";
+    let found = problems(&compile(&format!(
+        "{base}<pattern is-a='base' id='i'><param name='t' value='1'/><param name='t' value='2'/></pattern>"
+    )));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].ends_with("the parameter t is declared twice"));
+
+    let found = problems(&compile(&format!(
+        "{base}<pattern is-a='other' id='i'><param name='t' value='1'/></pattern>"
+    )));
+    assert!(
+        found
+            .iter()
+            .any(|it| it.ends_with("the abstract pattern other is not there")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn the_known_duplicate_follows_kosit_and_is_a_deviation() {
+    // The names of the one case, with rules of this project.
+    let schematron = rules(
+        "<pattern abstract='true' id='EN16931-CII'>
+          <rule context='/z:Zoo'><assert id='x' test='$CII-SR-282'/></rule>
+        </pattern>
+        <pattern is-a='EN16931-CII' id='EN16931-CII-Syntax'>
+          <param name='CII-SR-282' value='false()'/><param name='CII-SR-282' value='true()'/>
+        </pattern>",
+    );
+    assert_eq!(schematron.rules()[0].checks[0].test, "false()");
+    let [deviation] = schematron.deviations() else {
+        panic!("one deviation");
+    };
+    assert!(deviation.message.contains("CII-SR-282"));
+    assert_eq!(failed_ids(&schematron), ["x"]);
+}
+
+#[test]
+fn global_variables_are_evaluated_in_dependency_order() {
+    let schematron = rules(
+        "<let name='big' value='$small + 1'/>
+        <pattern id='p'>
+          <let name='small' value='count(//z:Cage)'/>
+          <rule context='//z:Cage[$big = 3]'><assert id='a' test='false()'/></rule>
+          <rule context='//z:Animal'><assert id='b' test='$small = 2 and $big = 3'/></rule>
+        </pattern>",
+    );
+    assert_eq!(failures(&schematron), ["a LionSnake", "a Stork"]);
+
+    let found = problems(&compile(
+        "<let name='a' value='$b'/><let name='b' value='$a'/>
+        <pattern><rule context='/z:Zoo'><assert test='true()'/></rule></pattern>",
+    ));
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found.iter().all(|it| it.contains("depends on itself")));
+
+    let found = problems(&compile(
+        "<let name='a' value='1'/><pattern><let name='a' value='2'/>
+        <rule context='/z:Zoo'><assert test='true()'/></rule></pattern>",
+    ));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].ends_with("the variable $a is declared twice"));
+}
+
+#[test]
+fn a_global_without_a_value_leaves_open_only_what_uses_it() {
+    let schematron = rules(
+        "<let name='broken' value='xs:decimal(&quot;x&quot;)'/><let name='later' value='$broken'/>
+        <pattern>
+          <rule context='//z:Cage[$later = 1]'><assert id='a' test='true()'/></rule>
+          <rule context='//z:Animal'><assert id='b' test='$broken'/><assert id='c' test='false()'/></rule>
+        </pattern>",
+    );
+    run(&schematron, ZOO, STEPS, |outcome| {
+        assert_eq!(outcome.placements[0], placement(0, 4, 0, 2));
+        assert_eq!(outcome.checks[1], checks(0, 3, 3));
+        assert!(!outcome.is_complete());
+    });
+}
+
+#[test]
+fn fatal_is_an_error_and_information_is_not() {
+    let schematron = rules(
+        "<pattern><rule context='/z:Zoo' flag='fatal'>
+          <assert id='a' flag='information' test='false()'/>
+          <assert id='b' flag='fatal' test='true()'/>
+        </rule></pattern>",
+    );
+    let severities: Vec<_> = schematron.rules()[0]
+        .checks
+        .iter()
+        .map(|it| it.severity)
+        .collect();
+    assert_eq!(severities, [Severity::Information, Severity::Error]);
+    run(&schematron, ZOO, STEPS, |outcome| {
+        assert_eq!(outcome.failures.len(), 1);
+        assert!(outcome.is_valid());
+    });
+}
+
+#[test]
+fn messages_contain_values_and_names() {
+    let schematron = rules(
+        "<pattern><rule context='//z:Animal'>
+          <let name='kind' value='.'/>
+          <assert id='a' test='@legs = 4'>The <name/>   <value-of select='$kind'/> has
+            <value-of select='@legs'/> legs in its <name path='..'/>.</assert>
+        </rule></pattern>",
+    );
+    let zoo = ZOO.replace("legs='x'", "legs='0'");
+    run(&schematron, &zoo, STEPS, |outcome| {
+        let messages: Vec<_> = outcome
+            .failures
+            .iter()
+            .map(|it| it.message.as_str())
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                "The z:Animal Snake has 0 legs in its z:Cage.",
+                "The z:Animal Stork has 2 legs in its z:Cage."
+            ]
+        );
+    });
+    // The text without what is computed.
+    assert_eq!(
+        schematron.rules()[0].checks[0].message,
+        "The has legs in its ."
+    );
+}
+
+#[test]
+fn a_message_that_cannot_be_made_leaves_the_check_open() {
+    let schematron = rules(
+        "<pattern><rule context='//z:Cage'>
+          <assert id='a' test='false()'><value-of select='xs:decimal(@size)'/></assert>
+        </rule></pattern>",
+    );
+    // The cage without a size gives an empty value; text cannot be a decimal.
+    let zoo = ZOO.replace("size='5'", "size='x'");
+    run(&schematron, &zoo, STEPS, |outcome| {
+        assert_eq!(outcome.checks, [checks(0, 1, 1)]);
+        assert!(!outcome.is_complete());
+    });
+}
+
+#[test]
+fn contexts_may_be_relative_and_unions() {
+    let schematron = rules(
+        "<let name='four' value='&quot;4&quot;'/>
+        <pattern>
+          <rule context='z:Cage/z:Animal[@legs = $four] | /z:Zoo'><assert id='a' test='false()'/></rule>
+          <rule context='z:Animal'><assert id='b' test='false()'/></rule>
+        </pattern>",
+    );
+    assert_eq!(failed_ids(&schematron), ["a", "a", "b", "b"]);
+    run(&schematron, ZOO, STEPS, |outcome| {
+        assert_eq!(
+            outcome.placements,
+            [placement(2, 4, 0, 0), placement(2, 2, 2, 0)]
+        );
+    });
 }

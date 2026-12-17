@@ -1,9 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use strictinvoice_xml::{Document, Name, Node, NodeKind};
 use strictinvoice_xpath::{Budget, Cache, DynamicContext, EvaluationError, Value};
 
-use super::{Check, Rule, Schematron, Severity};
+use super::compile::collapse;
+use super::{Check, Part, Rule, Schematron, Severity};
 
 /// Failures and gaps that are kept. At this number, the run stops after the
 /// current rule.
@@ -30,11 +31,13 @@ pub struct Outcome<'a> {
 }
 
 /// A check with a negative result.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Failure<'a> {
     pub node: Node<'a, 'a>,
     pub rule: &'a Rule,
     pub check: &'a Check,
+    /// The text of the check with its computed parts, white space collapsed.
+    pub message: String,
 }
 
 #[derive(Debug, Clone)]
@@ -102,7 +105,7 @@ impl Outcome<'_> {
     }
 
     /// Whether the document is valid: complete, and without an error. Warnings
-    /// are allowed.
+    /// and information are allowed.
     pub fn is_valid(&self) -> bool {
         let mut failures = self.failures.iter();
         self.is_complete() && !failures.any(|it| it.check.severity == Severity::Error)
@@ -214,6 +217,8 @@ pub(super) fn run_within<'a>(
         lists: &lists,
         budget: &budget,
         cache: &cache,
+        globals: Vec::new(),
+        failed: BTreeMap::new(),
         max_findings,
         outcome: Outcome {
             failures: Vec::new(),
@@ -226,6 +231,7 @@ pub(super) fn run_within<'a>(
             schematron,
         },
     };
+    runner.globals(schematron, root);
     let mut first = 0;
     for rules in schematron.rules.chunk_by(|a, b| a.pattern == b.pattern) {
         let mut candidates = vec![Vec::new(); names.len()];
@@ -256,6 +262,10 @@ struct Runner<'a, 'r> {
     budget: &'r Budget,
     /// Parts of tests that are the same for every element of this invoice.
     cache: &'r Cache<'r>,
+    /// The values of the global variables, in file order. One without a value
+    /// is empty here, and in `failed`.
+    globals: Vec<Value<'r>>,
+    failed: BTreeMap<usize, GapReason>,
     max_findings: usize,
     outcome: Outcome<'a>,
 }
@@ -269,6 +279,44 @@ enum End {
 }
 
 impl<'a: 'r, 'r> Runner<'a, 'r> {
+    /// Evaluates the global variables for the document node, each after
+    /// those it refers to. A variable that refers to one without a value has
+    /// none either.
+    fn globals(&mut self, schematron: &'a Schematron, root: Node<'a, 'a>) {
+        self.globals = vec![Value::default(); schematron.globals.len()];
+        for index in &schematron.order {
+            let Some(global) = schematron.globals.get(*index) else {
+                continue;
+            };
+            let earlier = global.references.iter().find_map(|it| self.failed.get(it));
+            let result = match (&global.value, earlier) {
+                (Err(reason), _) | (_, Some(reason)) => Err(reason.clone()),
+                (Ok(value), None) => {
+                    let value = value.evaluate(&self.context(root, &self.globals));
+                    value.map_err(GapReason::from)
+                }
+            };
+            match result {
+                Ok(value) => {
+                    if let Some(place) = self.globals.get_mut(*index) {
+                        *place = value;
+                    }
+                }
+                Err(reason) => {
+                    if let GapReason::LimitReached(limit) = &reason {
+                        self.stop(limit);
+                    }
+                    self.failed.insert(*index, reason);
+                }
+            }
+        }
+    }
+
+    /// Why one of these global variables has no value.
+    fn missing(&self, globals: &BTreeSet<usize>) -> Option<GapReason> {
+        globals.iter().find_map(|it| self.failed.get(it)).cloned()
+    }
+
     /// Offers one element to the rules of a pattern. `first` is the number of
     /// the first rule, and `candidates` are those that its name allows.
     fn pattern(
@@ -322,11 +370,15 @@ impl<'a: 'r, 'r> Runner<'a, 'r> {
 
     fn search(&mut self, node: Node<'a, 'a>, rules: &'a [Rule], candidates: &[usize]) -> End {
         for index in candidates {
-            let selector = rules.get(*index).and_then(|rule| rule.selector.as_ref());
-            let Some(selector) = selector else {
+            let rule = rules.get(*index);
+            let Some((rule, selector)) = rule.and_then(|it| Some((it, it.selector.as_ref()?)))
+            else {
                 return End::Undecided(*index, GapReason::Unsupported);
             };
-            match selector.matches(&self.context(node, &[])) {
+            if let Some(reason) = self.missing(&rule.selector_globals) {
+                return End::Undecided(*index, reason);
+            }
+            match selector.matches(&self.context(node, &self.globals)) {
                 Ok(true) => return End::Fired(*index),
                 Ok(false) => {}
                 Err(EvaluationError::LimitReached(limit)) => {
@@ -354,11 +406,15 @@ impl<'a: 'r, 'r> Runner<'a, 'r> {
     }
 
     fn checks(&mut self, node: Node<'a, 'a>, rule: &'a Rule, number: usize) {
-        let mut variables: Vec<Value<'r>> = Vec::new();
+        let mut variables: Vec<Value<'r>> = self.globals.clone();
         // Once a variable has no value, no test has an answer.
         let mut broken = None;
         for variable in &rule.variables {
-            match variable.evaluate(&self.context(node, &variables)) {
+            if let Some(reason) = self.missing(&variable.globals) {
+                broken = Some(reason);
+                break;
+            }
+            match variable.value.evaluate(&self.context(node, &variables)) {
                 Ok(value) => variables.push(value),
                 Err(error) => {
                     broken = Some(GapReason::from(error));
@@ -367,14 +423,25 @@ impl<'a: 'r, 'r> Runner<'a, 'r> {
             }
         }
         for check in &rule.checks {
-            let result = match (&self.outcome.stage_gap, &broken, &check.expression) {
+            let missing = self.missing(&check.globals);
+            let result = match (&self.outcome.stage_gap, &broken, &check.expression, missing) {
                 (Some(StageGap::LimitReached(limit)), ..) => Err(GapReason::LimitReached(limit)),
-                (_, _, Err(reason)) | (_, Some(reason), _) => Err(reason.clone()),
-                (_, None, Ok(expression)) => {
+                (_, _, Err(reason), _) | (_, Some(reason), ..) => Err(reason.clone()),
+                (_, _, _, Some(reason)) => Err(reason),
+                (_, None, Ok(expression), None) => {
                     let value = expression.evaluate(&self.context(node, &variables));
                     let value = value.and_then(|value| value.effective_boolean());
                     value.map_err(GapReason::from)
                 }
+            };
+            // The text is made only for a failure, as in XSLT. If it cannot
+            // be made, the check has no answer.
+            let result = match result {
+                Ok(value) if value == check.fails_if => {
+                    self.message(node, check, &variables).map(Some)
+                }
+                Ok(_) => Ok(None),
+                Err(reason) => Err(reason),
             };
             if let Err(GapReason::LimitReached(limit)) = &result {
                 self.stop(limit);
@@ -383,11 +450,17 @@ impl<'a: 'r, 'r> Runner<'a, 'r> {
                 continue;
             };
             match result {
-                Ok(value) if value == check.fails_if => {
+                Ok(Some(message)) => {
                     count.failed += 1;
-                    self.outcome.failures.push(Failure { node, rule, check });
+                    let failure = Failure {
+                        node,
+                        rule,
+                        check,
+                        message,
+                    };
+                    self.outcome.failures.push(failure);
                 }
-                Ok(_) => count.passed += 1,
+                Ok(None) => count.passed += 1,
                 Err(reason) => {
                     count.gaps += 1;
                     self.outcome.check_gaps.push(CheckGap {
@@ -399,6 +472,41 @@ impl<'a: 'r, 'r> Runner<'a, 'r> {
                 }
             }
         }
+    }
+}
+
+impl<'a: 'r, 'r> Runner<'a, 'r> {
+    /// The text of a failed check, with `value-of` and `name` evaluated.
+    fn message(
+        &self,
+        node: Node<'a, 'a>,
+        check: &'a Check,
+        variables: &[Value<'r>],
+    ) -> Result<String, GapReason> {
+        let mut text = String::new();
+        for part in &check.parts {
+            match part {
+                Part::Text(piece) => text.push_str(piece),
+                Part::Value(select) => {
+                    let value = select.evaluate(&self.context(node, variables))?;
+                    text.push_str(&value.joined_text());
+                }
+                Part::Name => text.push_str(node.written_name().unwrap_or_default()),
+                Part::NameOf(path) => {
+                    let value = path.evaluate(&self.context(node, variables))?;
+                    let nodes = value.nodes().unwrap_or_default();
+                    match (value.nodes(), nodes.as_slice()) {
+                        (Some(_), []) => {}
+                        (Some(_), [one]) => text.push_str(one.written_name().unwrap_or_default()),
+                        _ => {
+                            let message = "the path of name gives more than one node, or no node";
+                            return Err(GapReason::DynamicError("XPTY0004", message.into()));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(collapse(&text))
     }
 }
 
