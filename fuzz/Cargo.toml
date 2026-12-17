@@ -45,3 +45,10 @@ path = "fuzz_targets/validate.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "kosit"
+path = "fuzz_targets/kosit.rs"
+test = false
+doc = false
+bench = false
