@@ -525,15 +525,38 @@ impl<'s, 'a> Compiler<'s, 'a> {
         })
     }
 
-    /// The value of a `minLength` or `maxLength` facet.
+    /// The value of a `minLength` or `maxLength` facet: an
+    /// `xs:nonNegativeInteger`, with white space around it, an optional sign
+    /// and leading zeros. `-0` is zero. A value beyond `usize::MAX` is valid
+    /// XSD but not supported here.
     fn length(&mut self, source: &Source<'_>, facet: &Node<'_, '_>) -> Checked<usize> {
         self.known_attributes(source, facet, &["value"])?;
         self.no_children(source, facet);
         let value = self.required(source, facet, "value")?;
-        let digits = !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit());
-        match value.parse() {
-            Ok(number) if digits => Ok(number),
-            _ => Err(self.invalid(source, facet, format!("value={value:?} is not a number"))),
+        let text = value.trim_matches(is_space);
+        let (negative, digits) = match text.as_bytes().first() {
+            Some(b'+') => (false, &text[1..]),
+            Some(b'-') => (true, &text[1..]),
+            _ => (false, text),
+        };
+        if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            let message = format!("value={value:?} is not a non-negative integer");
+            return Err(self.invalid(source, facet, message));
+        }
+        let significant = digits.trim_start_matches('0');
+        if negative && !significant.is_empty() {
+            let message = format!("value={value:?} is negative");
+            return Err(self.invalid(source, facet, message));
+        }
+        if significant.is_empty() {
+            return Ok(0);
+        }
+        match significant.parse() {
+            Ok(number) => Ok(number),
+            Err(_) => {
+                let construct = format!("{} value={value:?} beyond {}", display(facet), usize::MAX);
+                Err(self.unsupported(source, facet, construct))
+            }
         }
     }
 

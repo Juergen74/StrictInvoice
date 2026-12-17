@@ -152,12 +152,13 @@ fn run(configuration: &Path) -> Result<String, String> {
         return Err(differences.join("\n"));
     }
     Ok(format!(
-        "the D16B schema compiles without problems; {OFFICIAL} official and {ALTERED} altered invoices equal KoSIT's schema step"
+        "the D16B schema compiles without problems; {OFFICIAL} official and {ALTERED} altered invoices equal KoSIT's schema step, with no undecided node"
     ))
 }
 
-/// A difference from KoSIT, if there is one. A valid result needs a complete
-/// decision; an invalid one needs a violation, not only undecided parts.
+/// A difference from KoSIT, if there is one, and any undecided node. A valid
+/// result needs a complete decision; an invalid one needs a violation. Either
+/// way no node may stay undecided.
 fn compare(
     schema: &Schema,
     label: &str,
@@ -175,7 +176,29 @@ fn compare(
         "undecided"
     };
     let kosit = if valid { "valid" } else { "invalid" };
-    Ok((own != kosit).then(|| format!("{label}: KoSIT {kosit}, StrictInvoice {own}")))
+    let mut differences = Vec::new();
+    if own != kosit {
+        differences.push(format!("{label}: KoSIT {kosit}, StrictInvoice {own}"));
+    }
+    // Independent of the comparison: every node must be decided, also in an
+    // invoice that is invalid. An undecided node means the schema check is
+    // incomplete, whatever the aggregate says.
+    if outcome.undecided_count != 0 {
+        let nodes: Vec<String> = outcome
+            .undecided
+            .iter()
+            .map(|(node, reason)| {
+                let name = node.name().map_or("?", |name| name.local);
+                format!("{name} at {} ({reason:?})", node.position())
+            })
+            .collect();
+        differences.push(format!(
+            "{label}: {} undecided nodes: {}",
+            outcome.undecided_count,
+            nodes.join(", ")
+        ));
+    }
+    Ok((!differences.is_empty()).then(|| differences.join("\n")))
 }
 
 const CIUS: &str = "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0";

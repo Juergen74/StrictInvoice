@@ -1070,8 +1070,31 @@ fn refuses_wrong_length_facets() {
             "<xs:maxLength value='2'/><xs:maxLength value='3'/>",
             "xs:maxLength occurs twice",
         ),
-        ("<xs:minLength value='-1'/>", "value=\"-1\" is not a number"),
-        ("<xs:minLength value='x'/>", "value=\"x\" is not a number"),
+        ("<xs:minLength value='-1'/>", "value=\"-1\" is negative"),
+        (
+            "<xs:maxLength value='-0003'/>",
+            "value=\"-0003\" is negative",
+        ),
+        (
+            "<xs:minLength value='x'/>",
+            "value=\"x\" is not a non-negative integer",
+        ),
+        (
+            "<xs:minLength value=''/>",
+            "value=\"\" is not a non-negative integer",
+        ),
+        (
+            "<xs:minLength value='+'/>",
+            "value=\"+\" is not a non-negative integer",
+        ),
+        (
+            "<xs:minLength value='3.0'/>",
+            "value=\"3.0\" is not a non-negative integer",
+        ),
+        (
+            "<xs:minLength value='+-3'/>",
+            "value=\"+-3\" is not a non-negative integer",
+        ),
     ] {
         let schema = compile(&in_simple(facets));
         let found = schema
@@ -1309,5 +1332,70 @@ fn an_undecided_attribute_value_prevents_success_without_a_violation() {
     assert_eq!(
         check(&schema, text),
         ["the attribute other is not allowed here"]
+    );
+}
+
+/// A schema with one element of a token type restricted by these facets.
+fn with_length(facets: &str) -> Schema {
+    compile(&format!(
+        "<xs:simpleType name='T'><xs:restriction base='xs:token'>{facets}</xs:restriction></xs:simpleType>
+        <xs:element name='R' type='s:T'/>"
+    ))
+}
+
+#[test]
+fn reads_length_values_as_non_negative_integers() {
+    // Xerces and libxml2 both accept these forms. Each behaves as its value.
+    for (facets, accepted, refused) in [
+        ("<xs:maxLength value='+3'/>", "abc", "abcd"),
+        ("<xs:maxLength value='003'/>", "abc", "abcd"),
+        ("<xs:maxLength value='+003'/>", "abc", "abcd"),
+        ("<xs:maxLength value=' 3 '/>", "abc", "abcd"),
+        (
+            "<xs:minLength value='+0'/><xs:maxLength value='0'/>",
+            "",
+            "a",
+        ),
+        ("<xs:maxLength value='-0'/>", "", "a"),
+        ("<xs:maxLength value='-000'/>", "", "a"),
+        ("<xs:minLength value='0002'/>", "ab", "a"),
+    ] {
+        let schema = with_length(facets);
+        assert_eq!(schema.problems(), [], "{facets}");
+        let valid = check(&schema, &format!("<R xmlns='urn:ship'>{accepted}</R>"));
+        assert_eq!(valid, Vec::<String>::new(), "{facets} {accepted:?}");
+        let invalid = check(&schema, &format!("<R xmlns='urn:ship'>{refused}</R>"));
+        assert_eq!(invalid.len(), 1, "{facets} {refused:?}");
+    }
+}
+
+#[test]
+fn a_length_beyond_the_platform_is_unsupported_not_invalid() {
+    // Valid XSD: nonNegativeInteger has no upper bound. It is not clamped or
+    // wrapped; the type is unsupported, so nothing it governs can be valid.
+    let beyond = format!("{}0", usize::MAX);
+    for value in [beyond.as_str(), "99999999999999999999999999999999999999"] {
+        for facet in ["minLength", "maxLength"] {
+            let schema = with_length(&format!("<xs:{facet} value='{value}'/>"));
+            let kinds: Vec<_> = schema.problems().iter().map(|p| p.kind.clone()).collect();
+            let construct = format!("xs:{facet} value={value:?} beyond {}", usize::MAX);
+            assert_eq!(kinds, [ProblemKind::Unsupported(construct)], "{facet}");
+            for text in ["", "a", "abcd"] {
+                let text = format!("<R xmlns='urn:ship'>{text}</R>");
+                let document = parse(&text);
+                let outcome = schema.validate(&document);
+                assert_accounts(&outcome, &document, &text);
+                assert!(!outcome.is_valid(), "{facet} {text}");
+                assert!(outcome.violations.is_empty(), "{facet} {text}");
+                assert_eq!(outcome.undecided_count, 1, "{facet} {text}");
+            }
+        }
+    }
+    // usize::MAX itself is representable and supported.
+    let schema = with_length(&format!("<xs:maxLength value='+{}'/>", usize::MAX));
+    assert_eq!(schema.problems(), []);
+    assert_eq!(
+        check(&schema, "<R xmlns='urn:ship'>abcd</R>"),
+        Vec::<String>::new()
     );
 }

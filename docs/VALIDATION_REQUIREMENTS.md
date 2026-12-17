@@ -466,7 +466,8 @@ all four; without it, 115 problems remained. Counted in those files:
 invoice for which KoSIT ran its schema step in the M12 baseline: 56 official
 invoices and 13 altered copies, made in memory as `KositRun.java` makes them.
 All 69 results equal KoSIT's `val-xsd`, the three altered XSD errors included.
-No result is undecided. Without `STRICTINVOICE_KOSIT_FOLDER` the test reports
+Separately, the test requires that no node of any of the 69 is undecided, also
+in the invalid ones. Without `STRICTINVOICE_KOSIT_FOLDER` the test reports
 SKIPPED; it also needs the extracted test suite, CEN release and ZUGFeRD
 package (`STRICTINVOICE_XRECHNUNG_TESTSUITE_FOLDER`,
 `STRICTINVOICE_CEN_CII_FOLDER`, `STRICTINVOICE_ZUGFERD_FOLDER`).
@@ -487,7 +488,12 @@ values: a token after collapsing white space, a string exactly.
   another type, is unsupported by name.
 - A wrong value is reported as `SI-XSD-NOT-FIXED-VALUE`.
 
-**`minLength` and `maxLength`.** Counted in characters after the white space
+**`minLength` and `maxLength`.** The facet value is an `xs:nonNegativeInteger`:
+white space around it, an optional `+`, and leading zeros are accepted, and `-0`
+is zero, as in Xerces and libxml2. A negative value, an empty one or one that is
+not an integer makes the schema invalid. A value beyond the platform's `usize`
+is valid XSD but unsupported by name, so nothing it governs can be `Valid`; it
+is never clamped. The length is counted in characters after the white space
 rule of the type: ` ab ` is a token of 2 characters, `a  b` one of 3. A string
 keeps its spaces. A restriction may only narrow the bounds of its base. Three
 characters such as `ä€𝄞`, one of them outside the Basic Multilingual Plane, are

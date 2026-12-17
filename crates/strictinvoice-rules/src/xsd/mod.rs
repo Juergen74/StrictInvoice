@@ -16,7 +16,7 @@ use strictinvoice_xml::Document;
 use crate::Problem;
 
 pub use model::{Component, ExpandedName};
-pub use simple::{Builtin, SimpleType};
+pub use simple::SimpleType;
 pub use validate::{Outcome, UndecidedReason, Violation, ViolationKind};
 
 /// A compiled schema, made from all files of one profile.
