@@ -28,6 +28,12 @@ strictinvoice-rules = { path = "crates/strictinvoice-rules" }
 strictinvoice-xpath = { path = "crates/strictinvoice-xpath" }
 strictinvoice-xml = { path = "crates/strictinvoice-xml" }
 
+# For every crate and test of the workspace, not only the comparison: the test
+# `end_to_end` validates about 65,000 invoices. Debug assertions and overflow
+# checks stay on.
+[profile.dev]
+opt-level = 1
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"

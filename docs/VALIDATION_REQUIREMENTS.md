@@ -239,7 +239,9 @@ The decimal type must hold 48 or more significant digits. A type limited to
 - A dynamic error makes that one check a gap with the error code. Other checks
   continue. Saxon stops the whole run instead.
 - `and` and `or` may be evaluated in either order by the standard.
-  **Decision:** left to right, stopping early, the same on every run.
+  **Decision:** left to right, stopping early, the same on every run. Saxon can
+  choose another order. If one operand is an error and another is false, it can
+  have a result where this gives a gap.
 - An empty first operand of an arithmetic operator or value comparison gives an
   empty result, and the second one is not evaluated, as in Saxon.
 - Saxon finds the items of a general comparison one by one, and stops at the

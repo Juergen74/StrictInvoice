@@ -2,11 +2,13 @@
 //!
 //! Development tooling only. It runs the official files of a locally supplied
 //! package through Xerces and Saxon-HE and compares the outcome with a recorded
-//! baseline. The test `end_to_end` compares StrictInvoice with the same process.
+//! baseline. The test `end_to_end` compares StrictInvoice with the same process,
+//! also for altered copies of the examples.
 
 use std::ffi::OsString;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// Path of the official ZIP. Without it, the check is skipped.
 pub const PACKAGE_VARIABLE: &str = "STRICTINVOICE_ZUGFERD_PACKAGE";
@@ -14,6 +16,10 @@ pub const PACKAGE_VARIABLE: &str = "STRICTINVOICE_ZUGFERD_PACKAGE";
 pub const SAXON_VARIABLE: &str = "STRICTINVOICE_SAXON_DIR";
 /// Optional path of the `java` program, version 17 or later.
 pub const JAVA_VARIABLE: &str = "STRICTINVOICE_JAVA";
+
+mod compare;
+
+pub use compare::{Comparison, compare_altered};
 
 const JARS: [&str; 3] = [
     "Saxon-HE-12.9.jar",
@@ -72,33 +78,8 @@ impl Setup {
 
     /// Runs the official validation and returns its result lines.
     pub fn run(&self) -> Result<String, String> {
-        self.java(&[])
-    }
-
-    /// Runs the official validation on altered copies of the EN 16931 examples,
-    /// which are made in memory. A line `original` has an example in hexadecimal
-    /// digits. The lines after it have a label, the outcome, distinct rules,
-    /// firings, check instances, errors, warnings, and the altered copy: bytes
-    /// from the start of the original, new bytes, and bytes from its end.
-    pub fn run_altered(&self) -> Result<String, String> {
-        self.java(&["altered"])
-    }
-
-    /// Path of the official ZIP.
-    pub fn package(&self) -> &Path {
-        &self.package
-    }
-
-    fn java(&self, arguments: &[&str]) -> Result<String, String> {
-        let class_path = std::env::join_paths(JARS.iter().map(|jar| self.saxon.join(jar)))
-            .map_err(|error| error.to_string())?;
-        let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("java/OfficialRun.java");
-        let output = Command::new(&self.java)
-            .arg("-cp")
-            .arg(class_path)
-            .arg(program)
-            .arg(&self.package)
-            .args(arguments)
+        let output = self
+            .java()?
             .output()
             .map_err(|error| format!("cannot run Java: {error}"))?;
         let messages = String::from_utf8_lossy(&output.stderr);
@@ -110,11 +91,85 @@ impl Setup {
         eprint!("{messages}");
         String::from_utf8(output.stdout).map_err(|error| error.to_string())
     }
+
+    /// Runs the official validation on altered copies of the examples, which are
+    /// made in memory, and gives each result line to `take`. A line can be
+    ///
+    /// - `source`: a profile, as in the baseline. What follows belongs to it.
+    /// - `assertion`: profile, line in the rule file, ID, and why it can never
+    ///   fail, if that is known.
+    /// - `original`: an example in hexadecimal digits.
+    /// - any other: a label, the outcome, distinct rules, firings, check instances,
+    ///   errors, warnings, and the altered copy of the original before: bytes from
+    ///   its start, new bytes, and bytes from its end.
+    pub(crate) fn run_altered(&self, mut take: impl FnMut(String)) -> Result<(), String> {
+        let mut command = self.java()?;
+        command.arg("altered").stderr(Stdio::piped());
+        let mut child = command
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|error| format!("cannot run Java: {error}"))?;
+        let output = child.stdout.take().ok_or("Java has no output")?;
+        let mut messages = child.stderr.take().ok_or("Java has no error output")?;
+        // Read at the same time, because Java waits when nobody reads.
+        let messages = std::thread::spawn(move || {
+            let mut text = Vec::new();
+            messages.read_to_end(&mut text).map(|_| text)
+        });
+        for line in BufReader::new(output).lines() {
+            take(line.map_err(|error| error.to_string())?);
+        }
+        let status = child.wait().map_err(|error| error.to_string())?;
+        if !status.success() {
+            // Saxon also writes about each error in an invoice, so only the end is shown.
+            let text = match messages.join() {
+                Ok(Ok(text)) => String::from_utf8_lossy(&text).into_owned(),
+                _ => "its messages cannot be read".to_owned(),
+            };
+            let lines: Vec<_> = text.lines().collect();
+            let last = lines
+                .get(lines.len().saturating_sub(20)..)
+                .unwrap_or_default();
+            return Err(format!(
+                "the official validation of altered examples failed to run:\n{}",
+                last.join("\n")
+            ));
+        }
+        Ok(())
+    }
+
+    /// Path of the official ZIP.
+    pub fn package(&self) -> &Path {
+        &self.package
+    }
+
+    fn java(&self) -> Result<Command, String> {
+        let class_path = std::env::join_paths(JARS.iter().map(|jar| self.saxon.join(jar)))
+            .map_err(|error| error.to_string())?;
+        let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("java/OfficialRun.java");
+        let mut command = Command::new(&self.java);
+        command
+            .arg("-cp")
+            .arg(class_path)
+            .arg(program)
+            .arg(&self.package);
+        Ok(command)
+    }
 }
 
 /// File of the recorded baseline.
 pub fn baseline_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("baseline/zugferd-2.5.2.tsv")
+}
+
+/// File with the assertions that no example and no altered copy makes fail.
+pub fn coverage_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("baseline/coverage.tsv")
+}
+
+/// File with the differences that the XPath standard allows, written by hand.
+pub fn known_differences_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("baseline/known-differences.tsv")
 }
 
 /// Lines that differ, with `-` for the baseline and `+` for the new result.

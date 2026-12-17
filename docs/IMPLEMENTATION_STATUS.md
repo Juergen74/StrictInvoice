@@ -1,7 +1,7 @@
 # StrictInvoice implementation status
 
 This file is the authoritative record of what actually exists.
-Last updated: 2026-12-16.
+Last updated: 2026-12-17.
 
 ## Completed work
 
@@ -16,10 +16,9 @@ repository.
 
 ## Implementation
 
-The crate `strictinvoice` loads a package and validates invoices. **This is
-checked against the official process for the profile EN 16931 only.** The other
-four profiles compile and can be selected, but their complete validation is not
-yet compared (M9). The limits are not yet tuned for hostile input (M10).
+The crate `strictinvoice` loads a package and validates invoices. This is
+checked against the official process for all five profiles of ZUGFeRD 2.5.2. The
+limits are not yet tuned for hostile input (M10).
 
 | Area | Status |
 |---|---|
@@ -30,8 +29,8 @@ yet compared (M9). The limits are not yet tuned for hostile input (M10).
 | XSD (M5) | Implemented |
 | Schematron (M6) | Implemented |
 | Package loader (M7) | Implemented |
-| Public API with EN 16931 (M8) | Implemented, awaiting review |
-| Remaining profiles (M9) | Not yet implemented |
+| Public API with EN 16931 (M8) | Implemented |
+| All five profiles (M9) | Implemented, awaiting review |
 | Hardening (M10) | Not yet implemented |
 | XRechnung (M11) | Not yet implemented |
 
@@ -366,7 +365,8 @@ report with failures, warnings, gaps, stages, numbers and provenance.
 
 ### Comparison with the official process
 
-`end_to_end` in `tools/oracle-compare` runs Xerces and Saxon-HE on the 25 EN 16931
+This was the state of M8. M9 replaced the test. `end_to_end` in
+`tools/oracle-compare` ran Xerces and Saxon-HE on the 25 EN 16931
 examples and on altered copies, made in memory. Each element is removed once, and
 its value is changed or the element is repeated once.
 
@@ -392,6 +392,105 @@ and E05_01 is validated in 0.01 s. An invoice with 400,000 schema violations tak
 
 ### Not covered
 
-- The other four profiles from loading to the report (M9).
+- The other four profiles from loading to the report, which M9 added.
 - The place of schema violations in this comparison. It was compared in M5.
 - `xsi:type`, which makes a report incomplete.
+
+## M9 in detail
+
+All 57 official examples and 65,794 altered copies of them were validated by
+StrictInvoice and by the official process, with their own profile. The libraries
+needed no change. What is new is the comparison in `tools/oracle-compare`.
+
+| Profile | Fits the schema | Schema violations | Not well-formed | Saxon error | Rules made to fail |
+|---|---|---|---|---|---|
+| MINIMUM | 6,478 | 618 | 6 | 0 | 39 of 66 |
+| BASIC WL | 7,525 | 1,231 | 6 | 0 | 235 of 337 |
+| BASIC | 8,600 | 2,042 | 7 | 0 | 337 of 472 |
+| EN 16931 | 11,826 | 3,632 | 29 | 0 | 478 of 627 |
+| EXTENDED | 17,694 | 6,106 | 29 | 22 | 1,149 of 1,464 |
+
+"Rules" are the assertions and reports, also those that are warnings.
+
+### Altered copies
+
+They are made in memory, always in the same way. Elements and attributes are
+removed, repeated, changed and added. What is added follows the official schema,
+and many values are those that the official rules mention, both read when the
+tool runs. Tax categories are exchanged in the whole invoice. 6,000 copies for
+each profile combine several changes and still fit the schema.
+
+### What is compared
+
+- The verdict of each stage, and the status.
+- For an invoice that fits the schema: rules fired, firings, checks, and for each
+  error and warning the line in the rule file, the ID and the place.
+- If Saxon stops with an error, StrictInvoice must have a gap with the same error
+  code, and must not give `Valid`. The place of the error is not compared.
+
+One altered EXTENDED invoice differs, in three rules (BR-FXEXT-S-09b,
+BR-FXEXT-S08b, BR-FXEXT-S-08rev). A condition joins several parts with `and`. In a
+line with two tax entries, the exemption code occurs twice, which is an error, and
+the exemption reason once, with a value that makes the condition false. The XPath
+standard allows both results. Saxon chooses another order and finds an answer.
+StrictInvoice goes from left to right and reports a gap, so the result is not
+complete. The XPath engine was not changed.
+
+[known-differences.tsv](../tools/oracle-compare/baseline/known-differences.tsv),
+written by hand, names this invoice, each of the three rules with its line and ID,
+the place and the error code. The test accepts exactly these gaps. Any other gap,
+another place, rule or error code, and a recorded line that is no longer found
+make it fail. This was tried both ways. Everything else about the invoice must be
+equal, as for any other.
+
+### Rules that did not fail
+
+[coverage.tsv](../tools/oracle-compare/baseline/coverage.tsv) names the 728 rules
+that did not fail in any invoice for which both processes have a complete result.
+This is what was observed, not proof that no invoice can make them fail. The test
+fails if the list changes.
+
+In 22 EXTENDED invoices, Saxon stopped with an error, so the outcome of their
+rules is not known. They are not counted, and the list records their number for
+each profile. StrictInvoice completed them with a gap for the error. One rule of
+the list, FX-SCH-A-000042, failed in StrictInvoice only in such invoices. The list
+marks it, because the official process does not confirm it.
+
+| Reason in the list | Rules | Meaning |
+|---|---|---|
+| `schema` | 598 | The schema already guarantees it, so the rules do not run otherwise |
+| `always-true` | 20 | The test is `true()` |
+| `-` | 110 | The tool does not know a reason |
+
+The tool finds the first two reasons with simple checks, and the test fails if a
+rule with such a reason fails. Reading the 110 others shows that many cannot fail
+either, for example because the condition of the rule already demands what it
+tests. Others can fail, but would need an invoice made for them, such as a second
+tax total in the same currency. **For these 110, only the result "passed" or "not
+applicable" was compared.**
+
+### Deliberate faults
+
+Five faults were put into a copy of StrictInvoice, one at a time:
+
+| Fault | Found by `end_to_end` |
+|---|---|
+| One occurrence more than the schema allows | Yes |
+| Warnings as errors | Yes |
+| The checks of a few rules left out | Yes |
+| An error in `and` taken as false | Yes |
+| Negative halves rounded away from zero | No, only by the unit tests of `strictinvoice-xpath` |
+
+### Running it
+
+It needs the official ZIP, Saxon-HE and Java, takes about six minutes on all cores,
+and prints SKIPPED without the ZIP, as in CI. For this, debug builds now use
+`opt-level = 1`. This is a workspace setting in `Cargo.toml`, so it applies to
+every crate and test, not only to the comparison. Debug assertions and overflow
+checks stay on.
+
+### Not covered
+
+- The place of schema violations in this comparison. It was compared in M5.
+- `xsi:type`, which makes a report incomplete.
+- Hostile input, Windows and time limits (M10).
