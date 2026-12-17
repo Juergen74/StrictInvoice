@@ -117,4 +117,109 @@ approval. What is actually done is recorded only in
   function and more than one Schematron file per profile. UBL is a later
   decision.
 
+## XRechnung milestones (proposed)
+
+**Status:** a plan for review, not yet approved. The owner decided on
+2026-12-17 to add XRechnung for CII as a validation target. The decisions on
+the M11 report, in [XRECHNUNG_REVIEW.md](XRECHNUNG_REVIEW.md), section 9, apply
+to all of these milestones.
+
+Rules for every XRechnung milestone, in addition to those above:
+
+- Factur-X and ZUGFeRD results stay exactly as they are. The M9 comparison runs
+  unchanged at the end of each milestone.
+- Only the versions the KoSIT configuration names are used: today CEN 1.3.16
+  and XRechnung Schematron 2.6.0. Newer CEN rules are never substituted.
+- Every newly supported construct is listed in VALIDATION_REQUIREMENTS.md with
+  its tests. Anything else stays unsupported by name, and when reachable it
+  prevents `Valid`.
+- No change makes `Valid` easier to reach. UBL stays out of scope.
+
+### M12. Official KoSIT baseline
+
+- **Needs:** M11 and a separate approval.
+- **Scope:** extend the development oracle to run the KoSIT validator 1.6.3
+  with the configuration of 2026-08-31, never at runtime. Run it on the
+  official examples and on generated variants, and record, as observed facts:
+  scenario selection (including no match and several guideline IDs), what
+  happens after an XSD error, how a dynamic error is reported, the level of
+  each message before and after overrides, and the acceptance. Store a compact
+  baseline, as for M1, with for each invoice: the selected scenario and the
+  guideline ID, including the cases where none matches; the finding IDs with
+  their levels before and after overrides; the counts; and the final
+  acceptance. Complete reports are not stored.
+- **Done when:** VALIDATION_REQUIREMENTS.md has a section on these semantics,
+  each marked as verified with the validator, and the baseline can be
+  regenerated with one command.
+
+### M13. CII D16B schema
+
+- **Needs:** M12.
+- **Scope:** the constructs D16B needs: `version` on `xs:schema`, `fixed`
+  attribute values, `minLength` and `maxLength`, and the types `anyURI`, `date`
+  and `dateTime`, with lexical rules measured against Xerces and libxml2 as in
+  M5.
+- **Done when:** the D16B schema compiles without problems, and the XSD results
+  for the baseline invoices equal KoSIT's schema step.
+
+### M14. Schematron for CEN and XRechnung
+
+- **Needs:** M12. Can run beside M13.
+- **Scope:** `include` within one release, phases (only the case where all
+  patterns are active), abstract patterns and their parameters, `let` in the
+  schema and in patterns (global, in dependency order, cycles refused), the
+  flags `fatal` and `information`, `flag` on rules, `value-of` and `name` in
+  messages, relative and union rule contexts, and variables in contexts.
+  CII-SR-282 follows KoSIT and is recorded as a deviation; any other duplicated
+  parameter is a problem.
+- **Done when:** both rule files compile with no Schematron-level problem left,
+  and the accounting invariants hold for them. Rule placement equals the
+  baseline's fired rules for every context that compiles; a context that
+  still needs an XPath feature of M15 is a listed, counted placement gap, never
+  a silent no-match.
+
+### M15. XPath additions and XSLT functions
+
+- **Needs:** M14.
+- **Scope:** first a census of every expression of both files, as in M3. Then
+  the XPath features it finds, and the static dependency graph of the XSLT
+  functions and global variables. It starts from every rule context,
+  assertion, report, message and `let`, and follows calls and variable
+  references through functions and variables, so a function reached only
+  through another function or a variable counts as reachable. Unreachable
+  functions are recorded and do not make the profile `Partial`; every
+  reachable dependency is compiled and accounted for, and runs in a documented
+  subset (`xsl:function` with
+  typed parameters, `xsl:variable`, `xsl:sequence`, `xsl:choose`), within the
+  step and item limits, with recursion bounded by them.
+- **Done when:** both files compile without problems, rule placement equals
+  the baseline's fired rules for every context, a test shows that a
+  function reachable only through another function or a variable is treated
+  as reachable, and the IBAN function
+  and the other reachable functions equal Saxon on generated values.
+
+### M16. KoSIT scenarios
+
+- **Needs:** M13, M14 and M15.
+- **Scope:** loading the configuration together with the CEN and XRechnung
+  releases, with their versions checked against the configuration and all
+  fingerprints recorded. The four CII scenarios with their selection order and
+  severity overrides. A profile with several Schematron files, each with its
+  own accounting. `Severity::Information`, the original and effective severity
+  of a finding, and `Valid` as KoSIT's acceptance. A KoSIT configuration is
+  loaded as its own `StrictInvoice` value. The public API additions get their
+  own review in this milestone, and ARCHITECTURE.md section 11 is corrected.
+- **Done when:** for every baseline invoice, the selected scenario, the
+  finding IDs with their levels and the acceptance equal the M12 baseline, or
+  are a listed known difference.
+
+### M17. Comparison and hardening for XRechnung
+
+- **Needs:** M16.
+- **Scope:** the comparison of M9 for the four CII scenarios with altered
+  copies, measurements of time and memory, fuzzing of the new paths, the
+  README and the status.
+- **Done when:** all results equal KoSIT apart from listed known differences,
+  and limits are based on measurements. A decision on UBL follows separately.
+
 M5 and M7 need only M2, so they can be done before M3 if that suits the work.
