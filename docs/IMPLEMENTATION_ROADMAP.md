@@ -143,8 +143,11 @@ Rules for every XRechnung milestone, in addition to those above:
   official examples and on generated variants, and record, as observed facts:
   scenario selection (including no match and several guideline IDs), what
   happens after an XSD error, how a dynamic error is reported, the level of
-  each message before and after overrides, and the acceptance. Store a baseline
-  of IDs, levels and counts only, as for M1.
+  each message before and after overrides, and the acceptance. Store a compact
+  baseline, as for M1, with for each invoice: the selected scenario and the
+  guideline ID, including the cases where none matches; the finding IDs with
+  their levels before and after overrides; the counts; and the final
+  acceptance. Complete reports are not stored.
 - **Done when:** VALIDATION_REQUIREMENTS.md has a section on these semantics,
   each marked as verified with the validator, and the baseline can be
   regenerated with one command.
@@ -177,12 +180,19 @@ Rules for every XRechnung milestone, in addition to those above:
 
 - **Needs:** M14.
 - **Scope:** first a census of every expression of both files, as in M3. Then
-  the XPath features it finds, and the static call graph of the XSLT
-  functions: unreachable ones are recorded and do not make the profile
-  `Partial`; reachable ones run in a documented subset (`xsl:function` with
+  the XPath features it finds, and the static dependency graph of the XSLT
+  functions and global variables. It starts from every rule context,
+  assertion, report, message and `let`, and follows calls and variable
+  references through functions and variables, so a function reached only
+  through another function or a variable counts as reachable. Unreachable
+  functions are recorded and do not make the profile `Partial`; every
+  reachable dependency is compiled and accounted for, and runs in a documented
+  subset (`xsl:function` with
   typed parameters, `xsl:variable`, `xsl:sequence`, `xsl:choose`), within the
   step and item limits, with recursion bounded by them.
-- **Done when:** both files compile without problems, and the IBAN function
+- **Done when:** both files compile without problems, a test shows that a
+  function reachable only through another function or a variable is treated
+  as reachable, and the IBAN function
   and the other reachable functions equal Saxon on generated values.
 
 ### M16. KoSIT scenarios
@@ -196,8 +206,9 @@ Rules for every XRechnung milestone, in addition to those above:
   of a finding, and `Valid` as KoSIT's acceptance. A KoSIT configuration is
   loaded as its own `StrictInvoice` value. The public API additions get their
   own review in this milestone, and ARCHITECTURE.md section 11 is corrected.
-- **Done when:** the baseline invoices give the same scenario, findings,
-  levels and acceptance as KoSIT, or a listed known difference.
+- **Done when:** for every baseline invoice, the selected scenario, the
+  finding IDs with their levels and the acceptance equal the M12 baseline, or
+  are a listed known difference.
 
 ### M17. Comparison and hardening for XRechnung
 
