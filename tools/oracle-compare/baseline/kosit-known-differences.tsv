@@ -3,8 +3,8 @@
 # of copies. StrictInvoice makes the check a gap and is never Valid.
 # "KoSIT stopped": KoSIT dropped all messages of the step (claim K5 of
 # VALIDATION_REQUIREMENTS.md, section 9); every other step is equal.
-# "KoSIT has a result": Saxon evaluated the test without the error, which the
-# XPath standard allows; every other message is equal.
+# A dynamic error where KoSIT has a result is not a known difference: it fails
+# the test until it has been assessed on its own.
 # The test fails if a line is missing, added, or has another count.
 val-sch.1	BR-01	XPTY0004	KoSIT stopped	47
 val-sch.1	BR-25	XPTY0004	KoSIT stopped	91

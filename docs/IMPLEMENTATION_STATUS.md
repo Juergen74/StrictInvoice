@@ -755,6 +755,7 @@ the seeds; the fuzz check also bounds the steps of one input now.
 - The content of an element that the schema did not expect is not checked by
   StrictInvoice, so the number of schema findings may differ from Xerces after
   such an error; the outcome is the same.
-- A dynamic error where KoSIT has a result was not seen; the comparison would
-  accept it only as a listed difference.
+- A dynamic error where KoSIT has a result was not seen. The comparison fails
+  on it, rather than leave out the check, which could hide findings of that
+  check at other elements and an acceptance by KoSIT.
 - UBL is not supported. Whether it should be is a separate decision.

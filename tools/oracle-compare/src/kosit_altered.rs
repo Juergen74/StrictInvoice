@@ -482,12 +482,9 @@ fn judge(kosit: &Kosit<'_>, observed: &Observed) -> Result<Found, String> {
     if !observed.dynamic.is_empty() {
         dynamic(kosit, observed, &messages, stopped)?;
         for (step, id, code) in &observed.dynamic {
-            let kind = if stopped {
-                "KoSIT stopped"
-            } else {
-                "KoSIT has a result"
-            };
-            found.known.push(format!("{step}\t{id}\t{code}\t{kind}"));
+            found
+                .known
+                .push(format!("{step}\t{id}\t{code}\tKoSIT stopped"));
         }
         return Ok(found);
     }
@@ -584,31 +581,35 @@ fn schema_values(messages: &[&str]) -> usize {
     count
 }
 
-/// A copy where StrictInvoice made checks gaps for a dynamic error. If KoSIT
-/// stopped, it has no message of those steps, and every other step is equal:
-/// KoSIT drops all messages of a step whose rules raised a dynamic error,
-/// StrictInvoice makes each such check a gap and keeps the rest (K5). If KoSIT
-/// has a result, every message but those of the checks that are gaps is equal.
-/// Either way StrictInvoice is not `Valid`, and has no other gap.
+/// A copy where StrictInvoice has a dynamic error. Accepted only where KoSIT
+/// stopped the step, as in claim K5: KoSIT has no message of that step and
+/// does not accept, StrictInvoice is not `Valid` and has no other gap, and
+/// every other step is equal. A dynamic error where KoSIT has a result is a
+/// difference, until that case has been assessed on its own: none was seen.
 fn dynamic(
     kosit: &Kosit<'_>,
     observed: &Observed,
     messages: &[String],
     stopped: bool,
 ) -> Result<(), String> {
-    let left_out = |message: &String| {
-        let mut parts = message.split(' ');
-        let (step, id) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-        observed
-            .dynamic
-            .iter()
-            .any(|it| it.0 == step && (stopped || it.1 == id))
+    if !stopped {
+        return Err(format!(
+            "dynamic errors {:?} where KoSIT has a result",
+            observed.dynamic
+        ));
+    }
+    let in_stopped_step = |message: &String| {
+        let step = message.split(' ').next().unwrap_or("");
+        observed.dynamic.iter().any(|it| it.0 == step)
     };
-    if stopped && messages.iter().any(left_out) {
+    if messages.iter().any(in_stopped_step) {
         return Err("KoSIT stopped, but has messages of the step".into());
     }
     let kept = |list: &[String]| -> Vec<String> {
-        list.iter().filter(|it| !left_out(it)).cloned().collect()
+        list.iter()
+            .filter(|it| !in_stopped_step(it))
+            .cloned()
+            .collect()
     };
     if kept(&observed.messages) != kept(messages) {
         return Err(format!(
@@ -621,7 +622,7 @@ fn dynamic(
     if observed.status == Some(ValidationStatus::Valid) || !observed.other_gaps.is_empty() {
         return Err(format!("status {:?} with a dynamic error", observed.status));
     }
-    if stopped && kosit.recommendation == "ACCEPTABLE" {
+    if kosit.recommendation == "ACCEPTABLE" {
         return Err("KoSIT stopped and accepts".into());
     }
     Ok(())
@@ -803,21 +804,50 @@ mod tests {
         // KoSIT stopped, StrictInvoice has no dynamic error.
         let none = observe_judge(&kosit(stopped, xrechnung), &observed(&[xrechnung], &[]));
         assert!(none.is_err());
-        // KoSIT has a result: only the check that is a gap is left out.
+        // KoSIT has a result: a difference, whatever the messages.
         let result = observe_judge(
             &kosit("-", &both),
             &observed(&[cen, xrechnung], &[("val-sch.1", "BR-01")]),
         );
-        assert!(result.is_ok(), "{result:?}");
-        let other = observe_judge(
-            &kosit("-", &both),
-            &observed(&[xrechnung], &[("val-sch.1", "BR-01")]),
-        );
-        assert!(other.is_err());
+        assert!(result.is_err(), "{result:?}");
         // Never Valid with a dynamic error.
         let mut valid = observed(&[cen, xrechnung], &[("val-sch.1", "BR-01")]);
         valid.status = Some(ValidationStatus::Valid);
         assert!(observe_judge(&kosit(stopped, xrechnung), &valid).is_err());
+    }
+
+    /// A dynamic error where KoSIT did not stop the step is never accepted:
+    /// not when KoSIT accepts, and not when the check has findings for other
+    /// elements than the one with the error, which leaving out the check by
+    /// its ID would hide.
+    #[test]
+    fn a_dynamic_error_without_a_stop_is_a_difference() {
+        let error = [("val-sch.1", "BR-CO-10")];
+        let mut accepted = kosit("-", "");
+        accepted.recommendation = "ACCEPTABLE";
+        let found = observe_judge(&accepted, &observed(&[], &error));
+        assert!(found.is_err_and(|it| it.contains("KoSIT has a result")));
+        // KoSIT reports BR-CO-10 for a second element; StrictInvoice has a
+        // gap for it at one element and has lost the other finding.
+        let other = "val-sch.1 BR-CO-10 error error /a[2]";
+        let hidden = observe_judge(&kosit("-", other), &observed(&[], &error));
+        assert!(hidden.is_err_and(|it| it.contains("KoSIT has a result")));
+        // The same, with StrictInvoice's finding for the second element.
+        let both = observe_judge(&kosit("-", other), &observed(&[other], &error));
+        assert!(both.is_err());
+        // Where KoSIT stopped, the copy is a known difference, and it never
+        // accepts.
+        let stopped = "schematron-dynamic-error";
+        let known = observe_judge(&kosit(stopped, ""), &observed(&[], &error));
+        assert_eq!(
+            known,
+            Ok(vec![
+                "val-sch.1\tBR-CO-10\tXPTY0004\tKoSIT stopped".to_owned()
+            ])
+        );
+        let mut stopped_accepts = kosit(stopped, "");
+        stopped_accepts.recommendation = "ACCEPTABLE";
+        assert!(observe_judge(&stopped_accepts, &observed(&[], &error)).is_err());
     }
 
     fn observe_judge(kosit: &Kosit<'_>, observed: &Observed) -> Result<Vec<String>, String> {
