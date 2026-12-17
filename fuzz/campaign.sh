@@ -3,13 +3,15 @@
 # failing target does not stop the others. Every crash, timeout and memory
 # failure is kept in artifacts/<target>/, and the campaign goes on.
 #
-#   STRICTINVOICE_ZUGFERD_PACKAGE=/path/ZUGFeRD_2.5.2_DE.zip ./campaign.sh [seconds]
+#   STRICTINVOICE_ZUGFERD_PACKAGE=/path/ZUGFeRD_2.5.2_DE.zip ./campaign.sh [seconds [target...]]
 #
 # Corpora in corpus/<target>/ and the results in campaign/ stay local.
 set -eu
 cd "$(dirname "$0")"
 
 SECONDS_PER_TARGET=${1:-3600}
+[ $# -gt 0 ] && shift
+TARGETS=${*:-xml xpath package validate}
 TIMEOUT=10       # seconds for one input; more is a finding
 MEMORY=4096      # MB for one process; more is a finding
 FORKS=2          # processes for each target
@@ -22,6 +24,7 @@ ulimit -f 4194304
 
 mkdir -p campaign
 {
+    echo "targets: $TARGETS"
     echo "started: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "commit: $(git rev-parse HEAD) $(git diff --quiet HEAD -- .. && echo clean || echo modified)"
     echo "host: $(uname -sm)"
@@ -42,7 +45,8 @@ run() {
     echo "$target: -max_len=$max_len, corpus $(ls "corpus/$target" | wc -l) inputs" >> campaign/info.txt
     # Keeps going after a failure. Each failure is a file in artifacts/.
     status=0
-    cargo +nightly fuzz run -O "$target" "corpus/$target" -- \
+    mkdir -p "seeds/$target"
+    cargo +nightly fuzz run -O "$target" "corpus/$target" "seeds/$target" -- \
         -max_total_time="$SECONDS_PER_TARGET" -timeout="$TIMEOUT" \
         -rss_limit_mb="$MEMORY" -malloc_limit_mb="$MEMORY" -max_len="$max_len" \
         -fork="$FORKS" -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1 \
@@ -51,9 +55,13 @@ run() {
     echo "$target: exit $status, $(ls "artifacts/$target" | wc -l) artifacts" >> campaign/info.txt
 }
 
-run xml 1048576 &
-run xpath 4096 &
-run package 1048576 &
-run validate 262144 &
+for target in $TARGETS; do
+    case $target in
+        xpath) run xpath 4096 & ;;
+        validate) run validate 262144 & ;;
+        xml | package) run "$target" 1048576 & ;;
+        *) echo "unknown target $target" >&2; exit 1 ;;
+    esac
+done
 wait
 echo "finished: $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> campaign/info.txt

@@ -1,0 +1,1 @@
+some $p in //ram:LineID satisfies normalize-space($p) = normalize-space(ram:AssociatedDocumentLineDocument/ram:ParentLineID)

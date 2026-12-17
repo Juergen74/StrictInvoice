@@ -1,0 +1,1 @@
+document('codes.xml')/codedb/cl[@id = (2, '8')][enumeration/@value = 'EUR']

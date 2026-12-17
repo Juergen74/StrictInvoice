@@ -26,11 +26,42 @@ pub fn xml(data: &[u8]) {
     }
 }
 
-/// A document for expressions that bring none.
-const DOCUMENT: &str = "<r xmlns:p='u' k='1'><a k='1'><b>1</b><a><b>2</b><c/></a></a>\
-    <p:a><b k='2'>3.5</b></p:a><b>4<!-- c --></b><c><r><a><b>x</b></a></r></c>\
-    <g><h>1</h><h>2</h></g><g><h>3</h><i><h>4</h></i></g></r>";
-const CODES: &str = "<codes><cl id='1'><v>A</v><v>B</v></cl><cl id='2'><v>C</v></cl></codes>";
+/// A document for expressions that bring none: a small invoice in the shape of
+/// the cross industry invoice, with a few more elements without a namespace.
+const DOCUMENT: &str = r#"<rsm:CrossIndustryInvoice
+    xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"
+    xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100"
+    xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100"
+    xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100" xmlns:p="u">
+  <rsm:ExchangedDocument><ram:ID>1</ram:ID><ram:TypeCode>380</ram:TypeCode>
+    <ram:IssueDateTime><udt:DateTimeString format="102">20261217</udt:DateTimeString></ram:IssueDateTime>
+    <ram:IncludedNote><ram:Content> a  note </ram:Content></ram:IncludedNote></rsm:ExchangedDocument>
+  <rsm:SupplyChainTradeTransaction>
+    <ram:IncludedSupplyChainTradeLineItem>
+      <ram:AssociatedDocumentLineDocument><ram:LineID>1</ram:LineID></ram:AssociatedDocumentLineDocument>
+      <ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="H87">2</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>
+      <ram:SpecifiedLineTradeSettlement><ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>S</ram:CategoryCode><ram:RateApplicablePercent>19</ram:RateApplicablePercent></ram:ApplicableTradeTax>
+        <ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>10.00</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement>
+    </ram:IncludedSupplyChainTradeLineItem>
+    <ram:IncludedSupplyChainTradeLineItem>
+      <ram:AssociatedDocumentLineDocument><ram:LineID>2</ram:LineID><ram:ParentLineID>1</ram:ParentLineID></ram:AssociatedDocumentLineDocument>
+      <ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="XYZ">1.5</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>
+      <ram:SpecifiedLineTradeSettlement><ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>Z</ram:CategoryCode></ram:ApplicableTradeTax>
+        <ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>-3</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement>
+    </ram:IncludedSupplyChainTradeLineItem>
+    <ram:ApplicableHeaderTradeSettlement><ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>
+      <ram:ApplicableTradeTax><ram:CalculatedAmount>1.90</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>S</ram:CategoryCode></ram:ApplicableTradeTax>
+      <ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:TaxTotalAmount currencyID="EUR">1.90</ram:TaxTotalAmount></ram:SpecifiedTradeSettlementHeaderMonetarySummation>
+    </ram:ApplicableHeaderTradeSettlement>
+  </rsm:SupplyChainTradeTransaction>
+  <r k="1"><a k="1"><b>1</b><a><b>2</b><c/></a></a><p:a><b k="2">3.5</b></p:a><b>4<!-- c --></b>
+    <g><h>1</h><h>2</h></g><g><h>3</h><i><h>4</h></i></g></r>
+</rsm:CrossIndustryInvoice>"#;
+
+/// Every document that an expression names is this code list.
+const CODES: &str = "<codedb><cl id='1'><enumeration value='A'/><enumeration value='B'/></cl>\
+    <cl id='8'><enumeration value='H87'/><enumeration value='C62'/></cl>\
+    <cl id='2'><enumeration value='EUR'/><enumeration value='1'/></cl></codedb>";
 
 /// An expression, then a zero byte and an optional document. The expression is
 /// compiled as an expression and as a rule context, and evaluated for every
@@ -47,18 +78,44 @@ pub fn xpath(data: &[u8]) {
     let limits = strictinvoice_xml::Limits::default();
     let fixed = Document::parse(DOCUMENT.as_bytes(), &limits);
     let given = xml.and_then(|xml| Document::parse(xml, &limits).ok());
-    let (Ok(fixed), Ok(codes)) = (fixed, Document::parse(CODES.as_bytes(), &limits)) else {
-        panic!("the fixed documents are XML");
+    let Ok(fixed) = fixed else {
+        panic!("the fixed document is XML");
     };
     let document = given.as_ref().unwrap_or(&fixed);
-    let documents = BTreeMap::from([("codes.xml".to_owned(), codes)]);
+    let standard = "urn:un:unece:uncefact:data:standard:";
     let namespaces = BTreeMap::from([
         ("p".to_owned(), "u".to_owned()),
         ("q".to_owned(), "v".to_owned()),
+        (
+            "rsm".to_owned(),
+            format!("{standard}CrossIndustryInvoice:100"),
+        ),
+        (
+            "ram".to_owned(),
+            format!("{standard}ReusableAggregateBusinessInformationEntity:100"),
+        ),
+        (
+            "udt".to_owned(),
+            format!("{standard}UnqualifiedDataType:100"),
+        ),
+        ("qdt".to_owned(), format!("{standard}QualifiedDataType:100")),
     ]);
+    // Every name after a `$` is a variable from outside, as the variables of
+    // a rule are, so that the expressions of the official rules compile.
+    let mut variables: Vec<&str> = vec!["x"];
+    for (at, _) in source.match_indices('$') {
+        let rest = &source[at + 1..];
+        let end = rest
+            .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.')))
+            .unwrap_or(rest.len());
+        let name = &rest[..end];
+        if !name.is_empty() && !variables.contains(&name) && variables.len() < 8 {
+            variables.push(name);
+        }
+    }
     let context = StaticContext {
         namespaces: &namespaces,
-        variables: &["x"],
+        variables: &variables,
     };
     let expression = Expression::compile(source, &context);
     let selector = Selector::compile(
@@ -71,14 +128,29 @@ pub fn xpath(data: &[u8]) {
     if expression.is_err() && selector.is_err() {
         return;
     }
-    let Ok(children) = Expression::compile("*", &context) else {
-        panic!("`*` compiles");
-    };
+    let mut names = vec!["codes.xml".to_owned()];
+    if let Ok(expression) = &expression {
+        names.extend(expression.documents().into_iter().map(str::to_owned));
+    }
+    let mut documents = BTreeMap::new();
+    for name in names {
+        let Ok(codes) = Document::parse(CODES.as_bytes(), &limits) else {
+            panic!("the code list is XML");
+        };
+        documents.insert(name, codes);
+    }
+    // The values of the variables, in turn.
+    let values: Vec<Expression> = ["*", "normalize-space()", "@unitCode", "count(*)"]
+        .iter()
+        .map(|source| match Expression::compile(source, &context) {
+            Ok(expression) => expression,
+            Err(error) => panic!("{source}: {error}"),
+        })
+        .collect();
     // Shared by all elements, like the rules of one invoice.
     let cache = Cache::new();
     let elements = document.root().descendants_or_self();
     for node in elements.filter(|node| node.name().is_some()).take(50) {
-        // The variable is the children of the element.
         let unlimited = Budget::new(u64::MAX);
         let plain = DynamicContext {
             node: Some(node),
@@ -87,7 +159,12 @@ pub fn xpath(data: &[u8]) {
             budget: &unlimited,
             cache: None,
         };
-        let variables = [children.evaluate(&plain).unwrap_or_default()];
+        let variables: Vec<Value<'_>> = (0..variables.len())
+            .map(|number| {
+                let value = &values[number % values.len()];
+                value.evaluate(&plain).unwrap_or_default()
+            })
+            .collect();
         if let Ok(expression) = &expression {
             let run = |cache| {
                 let budget = Budget::new(2_000_000);
