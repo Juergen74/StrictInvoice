@@ -173,8 +173,10 @@ Rules for every XRechnung milestone, in addition to those above:
   CII-SR-282 follows KoSIT and is recorded as a deviation; any other duplicated
   parameter is a problem.
 - **Done when:** both rule files compile with no Schematron-level problem left,
-  the accounting invariants hold for them, and the placement of rules equals
-  the baseline's fired rules.
+  and the accounting invariants hold for them. Rule placement equals the
+  baseline's fired rules for every context that compiles; a context that
+  still needs an XPath feature of M15 is a listed, counted placement gap, never
+  a silent no-match.
 
 ### M15. XPath additions and XSLT functions
 
@@ -190,7 +192,8 @@ Rules for every XRechnung milestone, in addition to those above:
   subset (`xsl:function` with
   typed parameters, `xsl:variable`, `xsl:sequence`, `xsl:choose`), within the
   step and item limits, with recursion bounded by them.
-- **Done when:** both files compile without problems, a test shows that a
+- **Done when:** both files compile without problems, rule placement equals
+  the baseline's fired rules for every context, a test shows that a
   function reachable only through another function or a variable is treated
   as reachable, and the IBAN function
   and the other reachable functions equal Saxon on generated values.
