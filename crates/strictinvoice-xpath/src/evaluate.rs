@@ -1,13 +1,17 @@
 //! Evaluation from left to right, the same on every run.
 
 use std::borrow::Cow;
-use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::rc::Rc;
 
 use bigdecimal::BigDecimal;
 use strictinvoice_xml::{Document, Name, Node, NodeKind};
 
-use crate::ast::{Axis, Binder, Comparison, Expr, Function, NodeTest, Predicate, Start, Step};
+use crate::ast::{
+    Axis, Binder, Comparison, Expr, Function, NodeTest, Predicate, SomeEqual, Start, Step,
+};
 use crate::value::{self, Item, Value};
 use crate::{EvaluationError, MAX_ITEMS};
 
@@ -23,6 +27,55 @@ pub struct DynamicContext<'v, 'a> {
     /// What `document()` returns, by file name.
     pub documents: &'a BTreeMap<String, Document<'a>>,
     pub budget: &'v Budget,
+    /// Results that are the same for all evaluations on the same documents.
+    /// Without it, everything is evaluated each time.
+    pub cache: Option<&'v Cache<'a>>,
+}
+
+/// Results of the parts of expressions that do not depend on the context item
+/// or on variables, for evaluations on the same documents. Such a part is still
+/// evaluated where it would be without the cache, and only the first time.
+/// Errors are kept as well, except reached limits.
+#[derive(Default)]
+pub struct Cache<'a> {
+    values: RefCell<HashMap<Key<'a>, Shared<'a>>>,
+    /// For each lookup: the positions of the items by the text of their path.
+    /// `None` if the value cannot be indexed.
+    indexes: RefCell<HashMap<Key<'a>, Option<Rc<Index>>>>,
+    /// Items and index entries kept, which are limited like one sequence.
+    size: Cell<usize>,
+}
+
+/// The text of the part of the plan, and the address of the document of the
+/// context item, or 0.
+type Key<'a> = (&'a str, usize);
+type Shared<'a> = std::result::Result<Rc<Vec<Item<'a>>>, EvaluationError>;
+type Index = HashMap<String, Vec<usize>>;
+
+impl Cache<'_> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether `more` items still fit. Otherwise nothing more is kept.
+    fn reserve(&self, more: usize) -> bool {
+        let size = self.size.get().saturating_add(more);
+        let fits = size <= MAX_ITEMS;
+        if fits {
+            self.size.set(size);
+        }
+        fits
+    }
+}
+
+impl fmt::Debug for Cache<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Cache")
+            .field("values", &self.values.borrow().len())
+            .field("indexes", &self.indexes.borrow().len())
+            .field("size", &self.size.get())
+            .finish()
+    }
 }
 
 /// The work that is left for all evaluations that share it.
@@ -72,6 +125,7 @@ fn evaluate_within<'a>(
         variables: context.variables.iter().map(Cow::Borrowed).collect(),
         documents: context.documents,
         budget: context.budget,
+        cache: context.cache,
         max_items,
     };
     let items = evaluator.expr(expr, context.node.map(Item::Node).as_ref())?;
@@ -82,6 +136,7 @@ struct Evaluator<'v, 'a> {
     variables: Vec<Cow<'v, Value<'a>>>,
     documents: &'a BTreeMap<String, Document<'a>>,
     budget: &'v Budget,
+    cache: Option<&'v Cache<'a>>,
     /// Items of one sequence. Tests use a smaller value.
     max_items: usize,
 }
@@ -144,8 +199,194 @@ impl<'a> Evaluator<'_, 'a> {
                 return Ok(items);
             }
             Expr::Path(start, steps) => return self.path(*start, steps, focus),
+            Expr::Shared(part, text) => {
+                let items = self.shared(part, text, focus)?;
+                // Copying the items is work as well.
+                self.budget.spend(items.len())?;
+                return Ok(Rc::try_unwrap(items).unwrap_or_else(|items| (*items).clone()));
+            }
+            Expr::SomeEqual(some) => Item::Boolean(self.some_equal(some, focus)?),
+            Expr::Lookup(value, condition, path_is_left, text) => {
+                return self.lookup(value, condition, *path_is_left, text, focus);
+            }
         };
         Ok(vec![item])
+    }
+
+    /// The result of a part that is the same for all context items of one
+    /// document. A result that is kept costs one step when it is used again.
+    fn shared(
+        &mut self,
+        part: &'a Expr,
+        text: &'a str,
+        focus: Focus<'_, 'a>,
+    ) -> Result<Rc<Vec<Item<'a>>>> {
+        let Some(cache) = self.cache else {
+            return self.expr(part, focus).map(Rc::new);
+        };
+        let key = key(text, focus);
+        let kept = cache.values.borrow().get(&key).cloned();
+        if let Some(kept) = kept {
+            self.budget.spend(1)?;
+            return kept;
+        }
+        let result = self.expr(part, focus).map(Rc::new);
+        let size = result.as_ref().map_or(1, |items| items.len().max(1));
+        let keep = !matches!(result, Err(EvaluationError::LimitReached(_)));
+        if keep && cache.reserve(size) {
+            cache.values.borrow_mut().insert(key, result.clone());
+        }
+        result
+    }
+
+    /// `value[condition]`, where the condition compares a path with a value
+    /// that needs no context item. With an index, that value is evaluated once,
+    /// and only the matching items are visited. Otherwise, or if the value has
+    /// items other than strings and text, it is an ordinary filter.
+    fn lookup(
+        &mut self,
+        value: &'a Expr,
+        condition: &'a Expr,
+        path_is_left: bool,
+        text: &'a str,
+        focus: Focus<'_, 'a>,
+    ) -> Result<Vec<Item<'a>>> {
+        let (Expr::Shared(part, part_text), Expr::General(_, left, right), Some(cache)) =
+            (value, condition, self.cache)
+        else {
+            let items = self.expr(value, focus)?;
+            return self.filter_by(items, condition);
+        };
+        let items = self.shared(part, part_text, focus)?;
+        if items.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (path, other) = if path_is_left {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        let index = self.index(cache, key(text, focus), &items, |this, item| {
+            this.atoms(path, Some(item))
+        })?;
+        let wanted = match &index {
+            Some(_) => self.atoms(other, focus)?,
+            None => Vec::new(),
+        };
+        let texts: Option<Vec<&str>> = wanted
+            .iter()
+            .map(|item| match item {
+                Item::String(text) | Item::Untyped(text) => Some(&**text),
+                _ => None,
+            })
+            .collect();
+        let (Some(index), Some(texts)) = (index, texts) else {
+            let items = Rc::try_unwrap(items).unwrap_or_else(|items| (*items).clone());
+            return self.filter_by(items, condition);
+        };
+        let mut positions: Vec<usize> = texts
+            .iter()
+            .filter_map(|text| index.get(*text))
+            .flatten()
+            .copied()
+            .collect();
+        positions.sort_unstable();
+        positions.dedup();
+        self.budget.spend(1 + wanted.len() + positions.len())?;
+        Ok(positions
+            .into_iter()
+            .filter_map(|position| items.get(position).cloned())
+            .collect())
+    }
+
+    /// `some $v in values satisfies key = other` with an index of the keys of
+    /// all values. Where that could differ from the expression, because a key
+    /// has an error or a value that is not text, the expression is evaluated.
+    fn some_equal(&mut self, some: &'a SomeEqual, focus: Focus<'_, 'a>) -> Result<bool> {
+        let (Expr::Shared(part, part_text), Some(cache)) = (&some.values, self.cache) else {
+            return self.condition(&some.fallback, focus);
+        };
+        let items = self.shared(part, part_text, focus)?;
+        if items.is_empty() {
+            return Ok(false);
+        }
+        let index = self.index(cache, key(&some.text, focus), &items, |this, item| {
+            this.variables.push(Cow::Owned(item.clone().into()));
+            let keys = this.atoms(&some.key, focus);
+            this.variables.pop();
+            keys
+        })?;
+        let Some(index) = index else {
+            return self.condition(&some.fallback, focus);
+        };
+        let others = self.atoms(&some.other, focus)?;
+        self.budget.spend(1 + others.len())?;
+        let mut found = false;
+        for other in &others {
+            match other {
+                Item::String(text) | Item::Untyped(text) => found |= index.contains_key(&**text),
+                _ => return self.condition(&some.fallback, focus),
+            }
+        }
+        Ok(found)
+    }
+
+    /// The positions of the items by the texts that `keys` gives for each,
+    /// built once. `None` if an item is not a node, or a key is not text, or
+    /// `keys` has an error other than a limit.
+    fn index(
+        &mut self,
+        cache: &Cache<'a>,
+        key: Key<'a>,
+        items: &[Item<'a>],
+        keys: impl Fn(&mut Self, &Item<'a>) -> Result<Vec<Item<'a>>>,
+    ) -> Result<Option<Rc<Index>>> {
+        if let Some(kept) = cache.indexes.borrow().get(&key) {
+            self.budget.spend(1)?;
+            return Ok(kept.clone());
+        }
+        let mut index = Index::new();
+        let mut entries = 0;
+        let mut complete = true;
+        'items: for (position, item) in items.iter().enumerate() {
+            if !matches!(item, Item::Node(_)) {
+                complete = false;
+                break;
+            }
+            let found = match keys(self, item) {
+                Ok(found) => found,
+                Err(EvaluationError::LimitReached(limit)) => {
+                    return Err(EvaluationError::LimitReached(limit));
+                }
+                Err(EvaluationError::Dynamic { .. }) => {
+                    complete = false;
+                    break;
+                }
+            };
+            for text in found {
+                let (Item::String(text) | Item::Untyped(text)) = text else {
+                    complete = false;
+                    break 'items;
+                };
+                entries += 1;
+                index.entry(text.into_owned()).or_default().push(position);
+            }
+        }
+        let index = complete.then(|| Rc::new(index));
+        if cache.reserve(entries.max(1)) {
+            cache.indexes.borrow_mut().insert(key, index.clone());
+        }
+        Ok(index)
+    }
+
+    fn filter_by(&mut self, items: Vec<Item<'a>>, condition: &'a Expr) -> Result<Vec<Item<'a>>> {
+        let mut kept = Vec::new();
+        for item in items {
+            if self.condition(condition, Some(&item))? {
+                kept.push(item);
+            }
+        }
+        Ok(kept)
     }
 
     /// Every sequence that can be longer than its parts is built here or with
@@ -318,15 +559,7 @@ impl<'a> Evaluator<'_, 'a> {
                 let item = index.and_then(|index| items.into_iter().nth(index));
                 Ok(item.into_iter().collect())
             }
-            Predicate::Condition(condition) => {
-                let mut kept = Vec::new();
-                for item in items {
-                    if self.condition(condition, Some(&item))? {
-                        kept.push(item);
-                    }
-                }
-                Ok(kept)
-            }
+            Predicate::Condition(condition) => self.filter_by(items, condition),
         }
     }
 
@@ -543,6 +776,15 @@ impl<'a> Evaluator<'_, 'a> {
     }
 }
 
+/// A shared part may depend on the document of the context item.
+fn key<'a>(text: &'a str, focus: Focus<'_, '_>) -> Key<'a> {
+    let document = match focus {
+        Some(Item::Node(node)) => std::ptr::from_ref(node.document()) as usize,
+        _ => 0,
+    };
+    (text, document)
+}
+
 fn required<'f, 'a>(focus: Focus<'f, 'a>) -> Result<&'f Item<'a>> {
     focus.ok_or_else(|| EvaluationError::dynamic("XPDY0002", "there is no context item"))
 }
@@ -636,6 +878,7 @@ mod tests {
             variables: &[],
             documents: &documents,
             budget: &budget,
+            cache: None,
         };
         let result = evaluate_within(&expression.tree, &context, max_items);
         let count = result.map(|value| value.items.len());

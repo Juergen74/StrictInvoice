@@ -863,6 +863,11 @@ fn loading_can_fail() {
         kind(StrictInvoice::load_package_bytes(b"no")),
         LoadErrorKind::NotReadable
     );
+    let small = Limits::default().with_max_archive_bytes(1);
+    assert_eq!(
+        kind(StrictInvoice::load_package_bytes_with_limits(b"no", small)),
+        LoadErrorKind::LimitReached
+    );
     let empty = package("empty", &[("a.txt", "")]);
     assert_eq!(
         kind(StrictInvoice::load_package(empty)),

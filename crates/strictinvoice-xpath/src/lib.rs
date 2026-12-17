@@ -10,13 +10,14 @@ mod evaluate;
 mod lexer;
 mod parser;
 mod pattern;
+mod plan;
 mod selector;
 mod value;
 
 use std::collections::BTreeMap;
 use std::fmt;
 
-pub use evaluate::{Budget, DynamicContext};
+pub use evaluate::{Budget, Cache, DynamicContext};
 pub use selector::Selector;
 pub use value::Value;
 
@@ -37,12 +38,20 @@ pub struct StaticContext<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Expression {
     tree: ast::Expr,
+    /// What is evaluated: the tree with the parts marked that can be kept in a
+    /// [`Cache`].
+    plan: ast::Expr,
 }
 
 impl Expression {
     pub fn compile(source: &str, context: &StaticContext<'_>) -> Result<Self, CompileError> {
         let tree = parser::parse(source, context)?;
-        Ok(Self { tree })
+        Ok(Self::from_tree(tree))
+    }
+
+    fn from_tree(tree: ast::Expr) -> Self {
+        let plan = plan::plan(&tree);
+        Self { tree, plan }
     }
 
     /// `context` must have a value for each variable that was in scope when
@@ -51,7 +60,7 @@ impl Expression {
         &'a self,
         context: &DynamicContext<'_, 'a>,
     ) -> Result<Value<'a>, EvaluationError> {
-        evaluate::evaluate(&self.tree, context)
+        evaluate::evaluate(&self.plan, context)
     }
 
     /// The file names in the calls of `document()`.
@@ -85,7 +94,7 @@ impl Expression {
             {
                 predicates.clear();
                 let tree = ast::Expr::Path(*start, steps);
-                lists.push(Self { tree });
+                lists.push(Self::from_tree(tree));
             }
         });
         lists

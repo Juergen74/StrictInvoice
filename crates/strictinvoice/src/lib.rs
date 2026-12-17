@@ -72,9 +72,7 @@ impl StrictInvoice {
 
     /// Loads a ZIP file from memory.
     pub fn load_package_bytes(zip: &[u8]) -> Result<Self, LoadError> {
-        let limits = Limits::default();
-        let package = Package::from_zip(zip, &limits.package)?;
-        Ok(Self::compile(package, limits))
+        Self::load_package_bytes_with_limits(zip, Limits::default())
     }
 
     /// Loads like [`load_package`](Self::load_package). The limits hold for
@@ -84,6 +82,13 @@ impl StrictInvoice {
         limits: Limits,
     ) -> Result<Self, LoadError> {
         let package = Package::open(path, &limits.package)?;
+        Ok(Self::compile(package, limits))
+    }
+
+    /// Loads like [`load_package_bytes`](Self::load_package_bytes). The limits
+    /// hold for loading and for every validation.
+    pub fn load_package_bytes_with_limits(zip: &[u8], limits: Limits) -> Result<Self, LoadError> {
+        let package = Package::from_zip(zip, &limits.package)?;
         Ok(Self::compile(package, limits))
     }
 
