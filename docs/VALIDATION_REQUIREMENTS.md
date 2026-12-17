@@ -713,3 +713,18 @@ Not observed, and therefore **Specified** from the validator's code at most:
   record it as `6:error`.
 - A dynamic error in the XRechnung Schematron step.
 - The UBL scenarios. They are out of scope.
+
+### 9.1 StrictInvoice against the baseline (M16)
+
+`official_kosit` validates all 84 invoices with `validate_scenario` and compares
+the matched and the selected scenario, the findings by step, ID, level before
+and after the overrides and count, and the acceptance: `Valid` for KoSIT's
+accept. 80 are equal. The known differences:
+
+| Difference | Invoices | Why |
+|---|---|---|
+| Schema finding IDs | 3 (`xsd-*` copies) | StrictInvoice gives its own IDs such as `SI-XSD-UNEXPECTED-ELEMENT`, KoSIT the parser's codes. The number of findings must be equal: 5, 5 and 1. One exception, for `xsd-amount-with-comma` only: Xerces reports its one invalid amount twice, as `cvc-datatype-valid.1.2.1` and again as `cvc-complex-type.2.2` for the element's content, and StrictInvoice once. Those two messages count as one finding only for that invoice, and only if KoSIT's schema messages are exactly those two, once each, at error level. The baseline has no locations, so this is not a general rule for Xerces's messages: anywhere else, and for any other set of messages, every message counts |
+| Dynamic error (K5) | 1 (`guideline-two-unknown-then-cius`) | KoSIT drops all messages of the CEN step and rejects with `UNDEFINED`. StrictInvoice makes the one failing check a gap, keeps the step's other results (CII-SR-009 and CII-SR-010 fail), and is `Invalid`. Accepted only in exactly this form: one dynamic error, in step `val-sch.1`, rule file `cen/schematron/EN16931-CII-validation.sch`, check BR-01, code `XPTY0004`, no other gap, KoSIT without a message of that step, and every other step equal. Any other or further dynamic error fails the test |
+
+The not-well-formed invoice compares by its XML step only, since KoSIT names
+the parser's error code.

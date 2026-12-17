@@ -36,7 +36,8 @@ limits are based on measurements, and four targets were fuzzed (M10).
 | Official KoSIT baseline (M12) | Implemented. A development oracle only |
 | CII D16B schema (M13) | Implemented. The schema compiles and its results equal KoSIT's schema step |
 | Schematron for CEN and XRechnung (M14) | Implemented |
-| XPath additions and XSLT functions (M15) | Implemented, awaiting review. Both CII rule files compile without problems, every rule placement equals KoSIT, and the reached functions equal Saxon. StrictInvoice does not validate XRechnung yet |
+| XPath additions and XSLT functions (M15) | Implemented. Both CII rule files compile without problems, every rule placement equals KoSIT, and the reached functions equal Saxon |
+| KoSIT scenarios (M16) | Implemented, awaiting review. A KoSIT configuration loads with the releases it names, and for all 84 invoices of the M12 baseline the scenario, the findings with both levels and the acceptance equal KoSIT or are a listed known difference |
 
 Status values: Implemented, Partial, Unsupported, Not yet implemented, Not
 applicable.
@@ -678,4 +679,29 @@ The Factur-X and ZUGFeRD results are unchanged: `official_rules`,
 - `to`, `idiv`, `castable`, `translate`, `reverse` and `xs:string` stay
   unsupported; only unreached functions use them.
 - The rule files are not loaded by the package loader or used by the public API.
+
+## M16 in detail
+
+| Part | What exists and was tested |
+|---|---|
+| Rule files | A profile holds an ordered list of rule files, each with its own accounting; they share the step limit of the invoice, and no pattern of one pre-empts another. Rules and checks are found by identity, not by position, because rules from included files can share positions. A ZUGFeRD or Factur-X profile still has one: `official_rules`, `official_package` and `end_to_end` pass as before |
+| Levels | `Finding::severity` is the level after a scenario's overrides, `original_severity` the one in the rule file. A finding is a failure only if its effective level is error, so `Valid` is KoSIT's acceptance |
+| `Bundle` | The package crate reads any ZIP file or folder with the checks of a package, and records the archive's SHA-256 and that of its file set, which is the same for both forms |
+| `load_kosit` | Reads `scenarios.xml`; requires exactly the CEN release, XRechnung release and XRechnung specification that the configuration's descriptions name; maps each Schematron step to the release's rule file of the same name and refuses the load unless every rule equals the step's compiled XSLT, which is read as data and never run: the same number and order of rules, each in the same pattern, with the same effective context and the same checks in order (kind, ID, flag, test). An XSLT that is not in SchXslt's rule form is refused too. Scenarios for CII become profiles, with the guideline ID of the match as ID. An unknown element, level or acceptance is a profile problem |
+| Selection | `validate_scenario` tries all scenario matches, compiled as XPath (`Condition` in the rules crate), and selects one only if exactly one is true; a match with a dynamic error is not true, one without an answer leaves the invoice incomplete. No or several matches are failures; a scenario not for CII is a gap. `validate(xml, id)` on a KoSIT value requires the invoice to select that scenario |
+| `kosit` tests | Twelve tests with a configuration and releases written for this project: profiles and provenance, selection and overrides, both levels, accounting per rule file, no and several matches, a match with an error and one that reaches a limit, a scenario not for CII, another scenario than the one asked for, XML that is not well-formed, refusal of another version, of a changed test and of a changed kind of check; refusal of a release whose checks are all unchanged but whose rule has another or a narrower context, whose two patterns are merged or swapped; refusal of an XSLT whose rule lacks its context or that has a check outside a rule; and a package without scenarios |
+| `official_kosit` | Loads the configuration of 2026-08-31 with CEN 1.3.16 and XRechnung 2.6.0 from the folders and, where the variables are set, from the three ZIP files, which must give the same file sets and the archive hashes of the M12 baseline. Rebuilds every invoice of the baseline byte for byte (checked by SHA-256), the 24 altered copies included. For all 84, the matched and selected scenario, the findings by step, ID and both levels, and the acceptance equal KoSIT for 80; the other 4 are the known differences of VALIDATION_REQUIREMENTS.md, section 9.1, which the test accepts only in their exact form: the number of schema findings must be equal (KoSIT's two messages for the one invalid value of `xsd-amount-with-comma` count as one, for that invoice and that exact pair only), and the K5 exception takes exactly one dynamic error, BR-01 with XPTY0004 in the CEN step. A self-check, run also without the official files, shows that the comparison refuses further or other dynamic errors, a further gap, a lost finding, another number of schema findings, and the pairing applied to another invoice or to messages whose totals merely match. Another CEN release is refused. Reports SKIPPED without `STRICTINVOICE_KOSIT_FOLDER` |
+
+Running `official_kosit` needs the folders of `official_cii_rules`; the ZIP
+files in `STRICTINVOICE_KOSIT_CONFIGURATION`, `STRICTINVOICE_CEN_CII` and
+`STRICTINVOICE_XRECHNUNG_SCHEMATRON` are optional.
+
+### Not covered
+
+- The comparison at load time covers rules, patterns, contexts and checks, not
+  the values of `let` variables, global or in a rule, nor the XSLT functions.
+  For the pinned releases these rest on the comparisons of M13 to M15.
+- The UBL scenarios are tried, but a UBL invoice is `Incomplete`.
+- KoSIT's report and its `acceptMatch` are not run; only the report's own
+  acceptance is supported, and K6 is the evidence for what it gives.
 

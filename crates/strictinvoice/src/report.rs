@@ -1,4 +1,4 @@
-use crate::{Accounting, Availability, Finding, Gap, Provenance};
+use crate::{Accounting, Availability, Finding, Gap, Provenance, ScenarioSelection};
 
 /// The result for one invoice.
 #[derive(Debug, Clone)]
@@ -9,6 +9,7 @@ pub struct ValidationReport {
     pub(crate) stages: Stages,
     pub(crate) accounting: Accounting,
     pub(crate) provenance: Provenance,
+    pub(crate) scenario: Option<ScenarioSelection>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +28,9 @@ pub enum ValidationStatus {
 #[non_exhaustive]
 pub enum Stage {
     Xml,
+    /// The selection of a KoSIT scenario. It runs after the XML is read and
+    /// before the schema, and only for a KoSIT configuration.
+    Scenario,
     Xsd,
     Schematron,
 }
@@ -49,6 +53,14 @@ pub enum NotExecutedReason {
     /// The rules are defined only for invoices that fit the schema.
     XsdFailed,
     XsdIncomplete,
+    /// No scenario, or more than one, matches the invoice: KoSIT rejects it.
+    NoScenario,
+    /// The invoice selects another scenario than the one asked for.
+    OtherScenario,
+    /// A match of a scenario has no answer.
+    ScenarioUndecided,
+    /// The selected scenario is not for CII invoices.
+    ScenarioUnsupported,
 }
 
 /// How far the validation came.
@@ -128,5 +140,11 @@ impl ValidationReport {
 
     pub fn provenance(&self) -> &Provenance {
         &self.provenance
+    }
+
+    /// For a KoSIT configuration, the scenarios that match the invoice and
+    /// the one selected. `None` for a package, and if the XML cannot be read.
+    pub fn scenario(&self) -> Option<&ScenarioSelection> {
+        self.scenario.as_ref()
     }
 }

@@ -118,6 +118,14 @@ pub struct Check {
     expression: Result<Expression, GapReason>,
 }
 
+impl Check {
+    /// Whether it is a `report`, which fails if its test is true, and not an
+    /// `assert`.
+    pub fn is_report(&self) -> bool {
+        self.fails_if
+    }
+}
+
 /// A piece of the text of a check.
 #[derive(Debug)]
 enum Part {

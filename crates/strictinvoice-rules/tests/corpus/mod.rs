@@ -45,6 +45,9 @@ pub struct Invoices {
     cen: PathBuf,
     zugferd: Vec<PathBuf>,
     altered: BTreeMap<String, String>,
+    /// The altered copies for which KoSIT selected no scenario, or could not
+    /// read the XML.
+    unvalidated: BTreeMap<String, String>,
 }
 
 impl Invoices {
@@ -61,11 +64,16 @@ impl Invoices {
             .into_iter()
             .map(|(name, text)| (format!("altered/{name}"), text))
             .collect();
+        let unvalidated = not_validated(&base)?
+            .into_iter()
+            .map(|(name, text)| (format!("altered/{name}"), text))
+            .collect();
         Ok(Self {
             testsuite,
             cen,
             zugferd,
             altered,
+            unvalidated,
         })
     }
 
@@ -85,7 +93,7 @@ impl Invoices {
             found
                 .cloned()
                 .ok_or_else(|| format!("{label}: not in {ZUGFERD}"))?
-        } else if let Some(text) = self.altered.get(label) {
+        } else if let Some(text) = self.altered.get(label).or(self.unvalidated.get(label)) {
             return Ok(text.clone().into_bytes());
         } else {
             return Err(format!("{label}: no such invoice is made"));
@@ -176,6 +184,84 @@ pub fn altered(base: &str) -> Result<Vec<(&'static str, String)>, String> {
     ];
     for (name, text) in &cases {
         if *name != "guideline-cius" && text == base {
+            return Err(format!("{name} changed nothing"));
+        }
+    }
+    Ok(cases)
+}
+
+/// The other altered copies of `KositRun.java`: for these KoSIT selected no
+/// scenario, or could not read the XML, so that its schema step did not run.
+pub fn not_validated(base: &str) -> Result<Vec<(&'static str, String)>, String> {
+    let id = format!("<ram:ID>{CIUS}</ram:ID>");
+    let with_id =
+        |text: &str, guideline: &str| text.replace(&id, &format!("<ram:ID>{guideline}</ram:ID>"));
+    let open = "<ram:GuidelineSpecifiedDocumentContextParameter>";
+    let close = "</ram:GuidelineSpecifiedDocumentContextParameter>";
+    let start = base.find(open).ok_or("no guideline parameter")?;
+    let end = start
+        + base[start..]
+            .find(close)
+            .ok_or("no guideline parameter end")?
+        + close.len();
+    let parameter = &base[start..end];
+    let extension = format!("{CIUS}{EXTENSION}");
+    let other = |guideline: &str| parameter.replace(&format!("{CIUS}<"), &format!("{guideline}<"));
+    let two = |first: String, second: String| base.replace(parameter, &format!("{first}{second}"));
+    let cases = vec![
+        (
+            "guideline-unknown",
+            with_id(base, "urn:example:not-a-guideline"),
+        ),
+        (
+            "guideline-xrechnung-2.3",
+            with_id(
+                base,
+                "urn:cen.eu:en16931:2017#compliant#urn:xoev-de:kosit:standard:xrechnung_2.3",
+            ),
+        ),
+        (
+            "guideline-factur-x-basic",
+            with_id(
+                base,
+                "urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:basic",
+            ),
+        ),
+        (
+            "guideline-spaces-around",
+            with_id(base, &format!(" {CIUS} ")),
+        ),
+        (
+            "guideline-comment-inside",
+            with_id(base, &format!("{}<!-- c -->{}", &CIUS[..20], &CIUS[20..])),
+        ),
+        ("guideline-empty", with_id(base, "")),
+        (
+            "guideline-two-cius-then-extension",
+            two(parameter.to_owned(), other(&extension)),
+        ),
+        (
+            "guideline-two-extension-then-cius",
+            two(other(&extension), parameter.to_owned()),
+        ),
+        (
+            "guideline-two-en16931-then-cius",
+            two(other(EN16931), parameter.to_owned()),
+        ),
+        (
+            "root-other-namespace",
+            base.replace(
+                "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100",
+                "urn:example:other",
+            ),
+        ),
+        (
+            "not-well-formed",
+            base.replace("</rsm:CrossIndustryInvoice>", ""),
+        ),
+    ];
+    for (name, text) in &cases {
+        if text == base {
             return Err(format!("{name} changed nothing"));
         }
     }

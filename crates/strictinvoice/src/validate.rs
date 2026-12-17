@@ -10,17 +10,23 @@ use strictinvoice_xml::{Document, LimitKind, ParseError, Unsupported};
 use crate::finding::{Detail, xsd_rule_id};
 use crate::gap::Feature;
 use crate::location::{key, locate};
+use crate::profile::RuleFile;
 use crate::{
     Accounting, Availability, CheckRef, DynamicError, Finding, Gap, GapReason, GapScope, Limits,
     Location, NotExecutedReason, PackageProvenance, PlacementRef, ProfileInfo, Provenance, RuleRef,
-    Severity, Stage, StageOutcome, Stages, UnsupportedFeature, ValidationReport, XsdCounts,
+    ScenarioSelection, Severity, Stage, StageOutcome, Stages, UnsupportedFeature, ValidationReport,
+    XsdCounts,
 };
 
 /// One validation.
 pub(crate) struct Run<'v> {
     profile: &'v ProfileInfo,
-    schema: &'v Schema,
-    schematron: &'v Schematron,
+    schema: Option<&'v Schema>,
+    files: &'v [RuleFile],
+    /// For a KoSIT configuration: whether scenarios are selected, and the
+    /// selection once the XML is read.
+    is_kosit: bool,
+    selection: Option<ScenarioSelection>,
     limits: &'v Limits,
     failures: Vec<Finding>,
     warnings: Vec<Finding>,
@@ -32,45 +38,66 @@ pub(crate) struct Run<'v> {
 }
 
 impl<'v> Run<'v> {
-    pub(crate) fn new(
-        profile: &'v ProfileInfo,
-        schema: &'v Schema,
-        schematron: &'v Schematron,
-        limits: &'v Limits,
-    ) -> Self {
+    /// The profile is the one asked for, or for a KoSIT configuration the one
+    /// of the selected scenario.
+    pub(crate) fn new(profile: &'v ProfileInfo, limits: &'v Limits) -> Self {
+        let engines = profile.engines();
+        let files = profile.rule_files();
         Self {
             profile,
-            schema,
-            schematron,
+            schema: engines.map(|it| it.0),
+            files,
+            is_kosit: false,
+            selection: None,
             limits,
             failures: Vec::new(),
             warnings: Vec::new(),
             wide_gaps: Vec::new(),
             gaps: Vec::new(),
-            accounting: Accounting::new(profile, schematron),
+            accounting: Accounting::new(profile, files),
         }
     }
 
-    pub(crate) fn validate(
+    /// For a KoSIT configuration, with the selection of a scenario, which is
+    /// `None` if the XML cannot be read.
+    pub(crate) fn with_selection(mut self, selection: Option<ScenarioSelection>) -> Self {
+        self.is_kosit = true;
+        self.selection = selection;
+        self
+    }
+
+    pub(crate) fn validate(self, xml: &[u8], package: Arc<PackageProvenance>) -> ValidationReport {
+        let parsed = Document::parse(xml, &self.limits.xml);
+        self.validate_parsed(parsed, package)
+    }
+
+    pub(crate) fn validate_parsed(
         mut self,
-        xml: &[u8],
+        parsed: Result<Document<'_>, ParseError>,
         package: Arc<PackageProvenance>,
     ) -> ValidationReport {
-        if self.profile.availability() != Availability::Ready {
+        if self.profile.availability() != Availability::Ready && !self.profile.is_fallback() {
             self.wide_gaps.push(Gap {
                 scope: GapScope::Profile,
                 reason: GapReason::ProfilePartial,
             });
         }
-        let stages = match Document::parse(xml, &self.limits.xml) {
-            Ok(document) => {
-                let xsd = self.xsd(&document);
-                Stages {
+        let stages = match parsed {
+            Ok(document) => match self.scenario(&document) {
+                Some(reason) => Stages {
                     xml: StageOutcome::Succeeded,
-                    xsd,
-                    schematron: self.schematron(&document, xsd),
+                    xsd: StageOutcome::NotExecuted(reason),
+                    schematron: StageOutcome::NotExecuted(reason),
+                },
+                None => {
+                    let xsd = self.xsd(&document);
+                    Stages {
+                        xml: StageOutcome::Succeeded,
+                        xsd,
+                        schematron: self.schematron(&document, xsd),
+                    }
                 }
-            }
+            },
             Err(error) => Stages {
                 xml: self.unread(error),
                 xsd: self.skip(Stage::Xsd, NotExecutedReason::XmlNotParsed),
@@ -88,7 +115,71 @@ impl<'v> Run<'v> {
                 package,
                 profile: self.profile.clone(),
             },
+            scenario: self.selection,
         }
+    }
+
+    /// Why the schema and the rules do not run, if a KoSIT scenario blocks
+    /// them. A failure or a gap says so.
+    fn scenario(&mut self, document: &Document<'_>) -> Option<NotExecutedReason> {
+        if !self.is_kosit {
+            return None;
+        }
+        let Some(selection) = &self.selection else {
+            let message = "the scenario was not selected".to_owned();
+            self.stage_gap(Stage::Scenario, GapReason::Internal(message));
+            return Some(NotExecutedReason::ScenarioUndecided);
+        };
+        let root = document.root_element();
+        let location = locate(document, &BTreeSet::from([key(&root)]));
+        let location = location.into_values().next();
+        let matched = selection.matched().join(", ");
+        let failure = |rule_id, message| (rule_id, message, NotExecutedReason::NoScenario);
+        // Two matches reject the invoice, whatever the undecided ones give.
+        let (rule_id, message, reason) = if selection.matched().len() > 1 {
+            failure(
+                "SI-KOSIT-SEVERAL-SCENARIOS",
+                format!("more than one scenario matches, so none is selected: {matched}"),
+            )
+        } else if let Some((name, reason)) = selection.undecided().first() {
+            let feature = format!("the match of the scenario {name}: {reason}");
+            self.stage_gap(Stage::Scenario, unsupported(feature));
+            return Some(NotExecutedReason::ScenarioUndecided);
+        } else if selection.matched().is_empty() {
+            failure(
+                "SI-KOSIT-NO-SCENARIO",
+                "no scenario matches the invoice".to_owned(),
+            )
+        } else if selection.is_unsupported() {
+            let feature = format!("the scenario {matched}, which is not for CII invoices");
+            self.stage_gap(Stage::Scenario, unsupported(feature));
+            return Some(NotExecutedReason::ScenarioUnsupported);
+        } else if self.profile.is_fallback() || selection.profile.is_none() {
+            let message = format!("the scenario {matched} has no profile");
+            self.stage_gap(Stage::Scenario, GapReason::Internal(message));
+            return Some(NotExecutedReason::ScenarioUndecided);
+        } else if self.schema.is_some() && !self.is_selected(selection) {
+            let title = self.profile.title().unwrap_or_default();
+            (
+                "SI-KOSIT-OTHER-SCENARIO",
+                format!("the invoice selects the scenario {matched}, not {title}"),
+                NotExecutedReason::OtherScenario,
+            )
+        } else {
+            return None;
+        };
+        match location {
+            Some(location) => {
+                let detail = Detail::Scenario { rule_id, message };
+                self.failures.push(Finding { location, detail });
+            }
+            None => self.lost(Stage::Scenario),
+        }
+        Some(reason)
+    }
+
+    fn is_selected(&self, selection: &ScenarioSelection) -> bool {
+        selection.selected() == self.profile.title()
     }
 
     /// The first one for a stage counts.
@@ -143,7 +234,12 @@ impl<'v> Run<'v> {
     where
         'v: 'a,
     {
-        let schema: &'a Schema = self.schema;
+        let Some(schema) = self.schema else {
+            let message = "the profile has no schema".to_owned();
+            self.stage_gap(Stage::Xsd, GapReason::Internal(message));
+            return StageOutcome::Incomplete;
+        };
+        let schema: &'a Schema = schema;
         let mut outcome: xsd::Outcome<'a> = schema.validate(document);
         let counts = XsdCounts {
             valid: outcome.valid_count,
@@ -216,10 +312,39 @@ impl<'v> Run<'v> {
         if xsd != StageOutcome::Succeeded {
             return self.skip(Stage::Schematron, NotExecutedReason::XsdIncomplete);
         }
-        let rules: &'a Schematron = self.schematron;
-        let outcome: schematron::Outcome<'a> = rules.run(document, self.limits.steps);
+        // The files share the steps of the invoice. Each runs on its own, as
+        // a separate transform does in KoSIT.
+        let files: &'a [RuleFile] = self.files;
+        let mut steps = self.limits.steps;
+        let mut has_gaps = false;
+        for (file, found) in files.iter().enumerate() {
+            if self.has_stage_gap(Stage::Schematron) {
+                break;
+            }
+            let rules: &'a Schematron = &found.schematron;
+            let outcome: schematron::Outcome<'a> = rules.run(document, steps);
+            steps = steps.saturating_sub(outcome.steps);
+            has_gaps |= self.rule_file(document, file, rules, &outcome);
+        }
+        if has_gaps || self.has_stage_gap(Stage::Schematron) {
+            StageOutcome::Incomplete
+        } else if self.failures.is_empty() {
+            StageOutcome::Succeeded
+        } else {
+            StageOutcome::Failed
+        }
+    }
+
+    /// Takes the results of one rule file. Returns whether it has gaps.
+    fn rule_file<'a>(
+        &mut self,
+        document: &'a Document<'a>,
+        file: usize,
+        rules: &'a Schematron,
+        outcome: &schematron::Outcome<'a>,
+    ) -> bool {
         self.accounting
-            .set_schematron(&outcome.checks, &outcome.placements);
+            .set_schematron(file, &outcome.checks, &outcome.placements);
         match &outcome.stage_gap {
             Some(StageGap::LimitReached(limit)) => {
                 self.stage_gap(Stage::Schematron, GapReason::LimitReached(limit));
@@ -237,6 +362,7 @@ impl<'v> Run<'v> {
         let places = locate(document, &keys);
         let mut reasons = Reasons {
             profile: self.profile,
+            file,
             rules: rules.rules(),
             known: BTreeMap::new(),
         };
@@ -244,7 +370,7 @@ impl<'v> Run<'v> {
         // All three lists are sorted by node, rule and check.
         let mut failures = Vec::with_capacity(outcome.failures.len());
         for it in &outcome.failures {
-            let check = self.check(rules, it.rule, it.check);
+            let check = self.check(file, rules, it.rule, it.check);
             failures.push((key(&it.node), check, it.message.clone()));
         }
         failures.sort_by_key(|(node, check, _)| (*node, order(check)));
@@ -272,14 +398,14 @@ impl<'v> Run<'v> {
                 continue;
             };
             let reason = reasons.public(reason, rule, None);
-            let rule = self.rule(rule);
+            let rule = self.rule(file, rule);
             let scope = GapScope::Placement(PlacementRef { rule, location });
             self.gaps.push(Gap { scope, reason });
         }
 
         let mut checks = Vec::with_capacity(outcome.check_gaps.len());
         for it in &outcome.check_gaps {
-            let check = self.check(rules, it.rule, it.check);
+            let check = self.check(file, rules, it.rule, it.check);
             checks.push((key(&it.node), check, &it.reason));
         }
         checks.sort_by_key(|(node, check, _)| (*node, order(check)));
@@ -293,34 +419,28 @@ impl<'v> Run<'v> {
             self.gaps.push(Gap { scope, reason });
         }
 
-        let has_gaps = self.has_stage_gap(Stage::Schematron)
-            || !outcome.check_gaps.is_empty()
-            || !outcome.placement_gaps.is_empty();
-        if has_gaps {
-            StageOutcome::Incomplete
-        } else if self.failures.is_empty() {
-            StageOutcome::Succeeded
-        } else {
-            StageOutcome::Failed
-        }
+        !outcome.check_gaps.is_empty() || !outcome.placement_gaps.is_empty()
     }
 
-    fn rule(&self, rule: usize) -> RuleRef {
+    fn rule(&self, file: usize, rule: usize) -> RuleRef {
         RuleRef {
             profile: self.profile.clone(),
+            file,
             rule,
         }
     }
 
-    fn check(&self, rules: &Schematron, rule: &Rule, check: &Check) -> Option<CheckRef> {
+    fn check(
+        &self,
+        file: usize,
+        rules: &Schematron,
+        rule: &Rule,
+        check: &Check,
+    ) -> Option<CheckRef> {
         let number = number(rules.rules(), rule)?;
-        let byte = check.position.byte;
-        let check = rule
-            .checks
-            .binary_search_by_key(&byte, |it| it.position.byte);
         Some(CheckRef {
-            rule: self.rule(number),
-            check: check.ok()?,
+            rule: self.rule(file, number),
+            check: index(&rule.checks, check)?,
         })
     }
 
@@ -331,12 +451,21 @@ impl<'v> Run<'v> {
     }
 }
 
-/// The rules and checks stand in the order of the file.
+/// The number of a rule of the slice. Rules from included files can have the
+/// same positions, so the rule itself is looked for.
 fn number(rules: &[Rule], rule: &Rule) -> Option<usize> {
-    let byte = rule.position.byte;
-    rules
-        .binary_search_by_key(&byte, |it| it.position.byte)
-        .ok()
+    index(rules, rule)
+}
+
+/// The number of an item that is borrowed from the slice.
+fn index<T>(items: &[T], item: &T) -> Option<usize> {
+    let size = std::mem::size_of::<T>().max(1);
+    let offset = (item as *const T as usize).checked_sub(items.as_ptr() as usize)?;
+    let number = offset / size;
+    items
+        .get(number)
+        .filter(|found| std::ptr::eq(*found, item))
+        .map(|_| number)
 }
 
 fn order(check: &Option<CheckRef>) -> Option<(usize, usize)> {
@@ -350,6 +479,7 @@ fn unsupported(name: String) -> GapReason {
 /// Finds the problem of the profile behind a gap.
 struct Reasons<'a> {
     profile: &'a ProfileInfo,
+    file: usize,
     rules: &'a [Rule],
     /// By rule and check, because many gaps can have the same reason.
     known: BTreeMap<(usize, Option<usize>), Option<usize>>,
@@ -401,7 +531,7 @@ impl Reasons<'_> {
         let within = |from: usize, to: usize| {
             self.profile.problems().iter().position(|problem| {
                 let position = problem.position();
-                problem.file() == Some(self.profile.rule_file())
+                problem.file() == Some(self.profile.rule_file(self.file))
                     && position.is_some_and(|it| (from..to).contains(&it.byte()))
             })
         };

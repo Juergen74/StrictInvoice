@@ -16,6 +16,12 @@ pub(crate) enum Detail {
     Xml {
         message: String,
     },
+    /// No scenario of a KoSIT configuration, or another one than asked for,
+    /// was selected.
+    Scenario {
+        rule_id: &'static str,
+        message: String,
+    },
     Xsd {
         rule_id: &'static str,
         message: String,
@@ -34,6 +40,7 @@ pub(crate) enum Detail {
 #[non_exhaustive]
 pub enum FindingKind {
     Xml,
+    Scenario,
     Xsd,
     Schematron,
 }
@@ -51,6 +58,7 @@ impl Finding {
     pub fn kind(&self) -> FindingKind {
         match &self.detail {
             Detail::Xml { .. } => FindingKind::Xml,
+            Detail::Scenario { .. } => FindingKind::Scenario,
             Detail::Xsd { .. } => FindingKind::Xsd,
             Detail::Schematron { .. } => FindingKind::Schematron,
         }
@@ -60,6 +68,7 @@ impl Finding {
     pub fn rule_id(&self) -> &str {
         match &self.detail {
             Detail::Xml { .. } => "SI-XML-NOT-WELL-FORMED",
+            Detail::Scenario { rule_id, .. } => rule_id,
             Detail::Xsd { rule_id, .. } => rule_id,
             Detail::Schematron { check, .. } => check.rule_id(),
         }
@@ -73,9 +82,20 @@ impl Finding {
         }
     }
 
+    /// The level after the profile's overrides. Only an error makes an
+    /// invoice invalid.
     pub fn severity(&self) -> Severity {
         match &self.detail {
             Detail::Schematron { check, .. } => check.severity(),
+            _ => Severity::Error,
+        }
+    }
+
+    /// The level in the rule file. It differs from [`severity`](Self::severity)
+    /// only where a profile overrides it, as a KoSIT scenario can.
+    pub fn original_severity(&self) -> Severity {
+        match &self.detail {
+            Detail::Schematron { check, .. } => check.original_severity(),
             _ => Severity::Error,
         }
     }
@@ -84,6 +104,7 @@ impl Finding {
     pub fn message(&self) -> &str {
         match &self.detail {
             Detail::Xml { message }
+            | Detail::Scenario { message, .. }
             | Detail::Xsd { message, .. }
             | Detail::Schematron { message, .. } => message,
         }
@@ -97,7 +118,7 @@ impl Finding {
     /// for a root element that the schema does not know.
     pub fn source(&self) -> Option<Source<'_>> {
         match &self.detail {
-            Detail::Xml { .. } => None,
+            Detail::Xml { .. } | Detail::Scenario { .. } => None,
             Detail::Xsd { component, .. } => component.as_ref().map(|component| Source {
                 file: &component.file,
                 position: component.position.into(),
@@ -162,20 +183,32 @@ impl<'a> Source<'a> {
 #[derive(Debug, Clone)]
 pub struct RuleRef {
     pub(crate) profile: ProfileInfo,
+    /// The number of the rule file in the profile.
+    pub(crate) file: usize,
     pub(crate) rule: usize,
 }
 
 impl RuleRef {
-    /// The number of the pattern in the file, starting at 0.
+    /// The path of the rule file, as [`Source::file`] gives it. A profile can
+    /// have several, which run in order.
+    pub fn rule_file(&self) -> &str {
+        self.profile.rule_file(self.file)
+    }
+
+    /// The number of the pattern in its file, starting at 0.
     pub fn pattern(&self) -> usize {
-        self.profile.rule(self.rule).map_or(0, |rule| rule.pattern)
+        self.get().map_or(0, |rule| rule.pattern)
+    }
+
+    fn get(&self) -> Option<&strictinvoice_rules::schematron::Rule> {
+        self.profile.rule(self.file, self.rule)
     }
 
     /// The context with its place.
     pub fn source(&self) -> Option<Source<'_>> {
-        let rule = self.profile.rule(self.rule)?;
+        let rule = self.get()?;
         Some(Source {
-            file: self.profile.rule_file(),
+            file: self.profile.provenance().path(&rule.file),
             position: rule.position.into(),
             text: &rule.context,
         })
@@ -191,7 +224,8 @@ pub struct CheckRef {
 
 impl CheckRef {
     fn get(&self) -> Option<&strictinvoice_rules::schematron::Check> {
-        self.rule.profile.check(self.rule.rule, self.check)
+        let rule = &self.rule;
+        rule.profile.check(rule.file, rule.rule, self.check)
     }
 
     pub fn rule(&self) -> &RuleRef {
@@ -208,7 +242,15 @@ impl CheckRef {
         self.get().is_some_and(|check| check.id_is_generated)
     }
 
+    /// The level after the profile's overrides.
     pub fn severity(&self) -> Severity {
+        self.rule
+            .profile
+            .level(self.rule_id(), self.original_severity())
+    }
+
+    /// The level in the rule file.
+    pub fn original_severity(&self) -> Severity {
         use strictinvoice_rules::schematron::Severity as Known;
         match self.get().map(|check| check.severity) {
             Some(Known::Warning) => Severity::Warning,
@@ -226,8 +268,9 @@ impl CheckRef {
     /// The test with its place.
     pub fn source(&self) -> Option<Source<'_>> {
         let check = self.get()?;
+        let rule = self.rule.get()?;
         Some(Source {
-            file: self.rule.profile.rule_file(),
+            file: self.rule.profile.provenance().path(&rule.file),
             position: check.position.into(),
             text: &check.test,
         })

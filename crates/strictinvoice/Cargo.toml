@@ -13,5 +13,9 @@ strictinvoice-package.workspace = true
 strictinvoice-rules.workspace = true
 strictinvoice-xml.workspace = true
 
+[[test]]
+name = "official_kosit"
+harness = false
+
 [lints]
 workspace = true
