@@ -22,7 +22,11 @@ pub(crate) enum Detail {
         /// With the path of its file.
         component: Option<Component>,
     },
-    Schematron(CheckRef),
+    Schematron {
+        check: CheckRef,
+        /// The text of the check, with what it computes for this failure.
+        message: String,
+    },
 }
 
 /// The stage that made a finding.
@@ -39,6 +43,8 @@ pub enum FindingKind {
 pub enum Severity {
     Error,
     Warning,
+    /// A Schematron check with the flag `information`.
+    Information,
 }
 
 impl Finding {
@@ -46,7 +52,7 @@ impl Finding {
         match &self.detail {
             Detail::Xml { .. } => FindingKind::Xml,
             Detail::Xsd { .. } => FindingKind::Xsd,
-            Detail::Schematron(_) => FindingKind::Schematron,
+            Detail::Schematron { .. } => FindingKind::Schematron,
         }
     }
 
@@ -55,21 +61,21 @@ impl Finding {
         match &self.detail {
             Detail::Xml { .. } => "SI-XML-NOT-WELL-FORMED",
             Detail::Xsd { rule_id, .. } => rule_id,
-            Detail::Schematron(check) => check.rule_id(),
+            Detail::Schematron { check, .. } => check.rule_id(),
         }
     }
 
     /// Whether the ID is not from the package.
     pub fn rule_id_is_generated(&self) -> bool {
         match &self.detail {
-            Detail::Schematron(check) => check.rule_id_is_generated(),
+            Detail::Schematron { check, .. } => check.rule_id_is_generated(),
             _ => true,
         }
     }
 
     pub fn severity(&self) -> Severity {
         match &self.detail {
-            Detail::Schematron(check) => check.severity(),
+            Detail::Schematron { check, .. } => check.severity(),
             _ => Severity::Error,
         }
     }
@@ -77,8 +83,9 @@ impl Finding {
     /// The text of the package. For XML and XSD it is that of StrictInvoice.
     pub fn message(&self) -> &str {
         match &self.detail {
-            Detail::Xml { message } | Detail::Xsd { message, .. } => message,
-            Detail::Schematron(check) => check.message(),
+            Detail::Xml { message }
+            | Detail::Xsd { message, .. }
+            | Detail::Schematron { message, .. } => message,
         }
     }
 
@@ -96,7 +103,7 @@ impl Finding {
                 position: component.position.into(),
                 text: &component.name,
             }),
-            Detail::Schematron(check) => check.source(),
+            Detail::Schematron { check, .. } => check.source(),
         }
     }
 }
@@ -106,6 +113,7 @@ impl fmt::Display for Finding {
         let severity = match self.severity() {
             Severity::Error => "error",
             Severity::Warning => "warning",
+            Severity::Information => "information",
         };
         let (place, id, message) = (&self.location, self.rule_id(), self.message());
         write!(f, "{place}: {severity} {id}: {message}")
@@ -204,11 +212,13 @@ impl CheckRef {
         use strictinvoice_rules::schematron::Severity as Known;
         match self.get().map(|check| check.severity) {
             Some(Known::Warning) => Severity::Warning,
+            Some(Known::Information) => Severity::Information,
             Some(Known::Error) | None => Severity::Error,
         }
     }
 
-    /// The text of the package.
+    /// The text of the package, without what it computes for a failure;
+    /// [`Finding::message`] has that.
     pub fn message(&self) -> &str {
         self.get().map_or("", |check| &check.message)
     }

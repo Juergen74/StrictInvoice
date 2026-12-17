@@ -108,6 +108,33 @@ pub fn kosit_baseline_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("baseline/kosit-xrechnung-2026-08-31.tsv")
 }
 
+/// File of the recorded rules that fired, a separate file so that the
+/// baseline above keeps its lines.
+pub fn kosit_fired_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("baseline/kosit-fired-2026-08-31.tsv")
+}
+
+/// The result without its `fired` lines, and those lines, each part with a
+/// line break after every line.
+pub fn split_fired(result: &str) -> (String, String) {
+    let (mut rest, mut fired) = (String::new(), String::new());
+    for line in result.lines() {
+        let part = if line.starts_with("fired\t") {
+            &mut fired
+        } else {
+            &mut rest
+        };
+        part.push_str(line);
+        part.push('\n');
+    }
+    (rest, fired)
+}
+
+/// Patterns of the CEN rules and of the XRechnung rules, as KoSIT reports
+/// them in the `fired` lines.
+const CEN_PATTERNS: usize = 3;
+const XRECHNUNG_PATTERNS: usize = 7;
+
 /// One `invoice` line.
 struct Invoice<'a> {
     label: &'a str,
@@ -396,6 +423,58 @@ pub fn kosit_problems(result: &str) -> Vec<String> {
         );
     }
 
+    // K11: each Schematron step that ran reports all of its patterns, once,
+    // with rules that fired as hash=count. A step that stopped with an error
+    // may report less.
+    for i in &invoices {
+        let rows: Vec<&Vec<&str>> = rows
+            .iter()
+            .filter(|r| r[0] == "fired" && r.get(1) == Some(&i.label))
+            .collect();
+        let mut patterns = BTreeSet::new();
+        for row in &rows {
+            let well_formed = row.len() == 4
+                && (row[3] == "-" || row[3].split(',').all(|pair| fired_pair(pair).is_some()));
+            claim(
+                "K11",
+                well_formed && patterns.insert(row[2]),
+                format!(
+                    "{}: malformed or repeated fired line for {}",
+                    i.label, row[2]
+                ),
+            );
+        }
+        let steps = i
+            .steps
+            .iter()
+            .filter(|(id, _)| id.starts_with("val-sch"))
+            .count();
+        let expected = match steps {
+            0 => 0,
+            1 => CEN_PATTERNS,
+            _ => CEN_PATTERNS + XRECHNUNG_PATTERNS,
+        };
+        if i.errors == "-" {
+            claim(
+                "K11",
+                patterns.len() == expected,
+                format!(
+                    "{}: {} patterns fired, not {expected}",
+                    i.label,
+                    patterns.len()
+                ),
+            );
+        }
+    }
+    let labels: BTreeSet<&str> = invoices.iter().map(|i| i.label).collect();
+    for row in rows.iter().filter(|r| r[0] == "fired") {
+        claim(
+            "K11",
+            row.get(1).is_some_and(|label| labels.contains(label)),
+            format!("fired line for an unknown invoice: {}", row.join(" ")),
+        );
+    }
+
     for case in [
         "several",
         "none",
@@ -466,6 +545,14 @@ fn invoice<'a>(row: &[&'a str]) -> Option<Invoice<'a>> {
 }
 
 /// Errors/warnings/information written as `e/w/i`.
+/// A context hash of 8 hex digits and a positive count.
+fn fired_pair(pair: &str) -> Option<(&str, usize)> {
+    let (hash, count) = pair.split_once('=')?;
+    let count: usize = count.parse().ok()?;
+    let hex = hash.len() == 8 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+    (hex && count > 0).then_some((hash, count))
+}
+
 fn three(text: &str) -> Option<[usize; 3]> {
     let numbers: Vec<usize> = text
         .split('/')
@@ -491,10 +578,32 @@ fn finding<'a>(row: &[&'a str]) -> Option<Finding<'a>> {
 mod tests {
     use super::*;
 
+    /// Both recorded files, as one run prints them.
     fn recorded() -> String {
         let text = std::fs::read_to_string(kosit_baseline_path()).expect("baseline");
-        let lines: Vec<&str> = text.lines().filter(|l| !l.starts_with('#')).collect();
+        let fired = std::fs::read_to_string(kosit_fired_path()).expect("fired baseline");
+        let lines = text.lines().chain(fired.lines());
+        let lines: Vec<&str> = lines.filter(|l| !l.starts_with('#')).collect();
         lines.join("\n")
+    }
+
+    #[test]
+    fn k11_notices_missing_or_malformed_fired_lines() {
+        let text = recorded();
+        let mut lines: Vec<&str> = text.lines().collect();
+        let first = lines.iter().position(|l| l.starts_with("fired\t"));
+        lines.remove(first.expect("a fired line"));
+        let found = claims(&lines.join("\n"), "K11");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("patterns fired, not"), "{found:?}");
+
+        let malformed = format!("{text}\nfired\taltered/guideline-cius\tp\tzz=1");
+        let found = claims(&malformed, "K11");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("malformed"), "{found:?}");
+
+        let unknown = format!("{text}\nfired\tnowhere\tp\t-");
+        assert_eq!(claims(&unknown, "K11").len(), 1);
     }
 
     #[test]

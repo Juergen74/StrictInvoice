@@ -802,7 +802,10 @@ fn more_than_20_000_assertions_are_refused() {
     let [problem] = profile.problems() else {
         panic!("{profile:?}");
     };
-    assert!(problem.message().contains("20001 assertions"), "{problem}");
+    assert!(
+        problem.message().contains("more than 20000 assertions"),
+        "{problem}"
+    );
     assert_eq!(problem.file(), Some("a/a.sch"));
     // Nothing was compiled, so the rules name no identifier.
     assert_eq!(

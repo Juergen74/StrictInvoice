@@ -14,7 +14,7 @@ mod plan;
 mod selector;
 mod value;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 pub use evaluate::{Budget, Cache, DynamicContext};
@@ -72,6 +72,21 @@ impl Expression {
             }
         });
         names
+    }
+
+    /// The numbers of the variables in scope that the expression refers to.
+    /// Variables bound inside it, by `for`, `some` or `every`, are not among
+    /// them.
+    pub fn variables(&self, in_scope: usize) -> BTreeSet<usize> {
+        let mut numbers = BTreeSet::new();
+        self.tree.visit(&mut |expr| {
+            if let ast::Expr::Variable(number) = expr
+                && *number < in_scope
+            {
+                numbers.insert(*number);
+            }
+        });
+        numbers
     }
 
     /// The paths that start with `document()` and end with a condition, each

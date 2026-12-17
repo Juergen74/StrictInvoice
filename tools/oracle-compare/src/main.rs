@@ -10,7 +10,8 @@ use std::process::ExitCode;
 
 use oracle_compare::{
     KositSetup, PACKAGE_VARIABLE, Setup, VALIDATOR_VARIABLE, baseline_path, compare_altered,
-    coverage_path, differences, documentation_problems, kosit_baseline_path, kosit_problems,
+    coverage_path, differences, documentation_problems, kosit_baseline_path, kosit_fired_path,
+    kosit_problems, split_fired,
 };
 
 fn main() -> ExitCode {
@@ -83,14 +84,23 @@ fn kosit(mode: &str) -> Result<String, String> {
     if !problems.is_empty() {
         return Err(problems.join("\n"));
     }
-    let path = kosit_baseline_path();
+    let (result, fired) = split_fired(&result);
+    let (path, fired_path) = (kosit_baseline_path(), kosit_fired_path());
     if mode == "kosit-record" {
         let text = format!("{KOSIT_HEADER}{result}");
         std::fs::write(&path, text).map_err(|error| error.to_string())?;
-        return Ok(format!("recorded {}", path.display()));
+        let text = format!("{FIRED_HEADER}{fired}");
+        std::fs::write(&fired_path, text).map_err(|error| error.to_string())?;
+        return Ok(format!(
+            "recorded {} and {}",
+            path.display(),
+            fired_path.display()
+        ));
     }
     let baseline = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
-    let changes = differences(&baseline, &result);
+    let mut changes = differences(&baseline, &result);
+    let baseline = std::fs::read_to_string(&fired_path).map_err(|error| error.to_string())?;
+    changes.extend(differences(&baseline, &fired));
     if changes.is_empty() {
         Ok("the KoSIT results equal the recorded baseline".into())
     } else {
@@ -138,6 +148,17 @@ const HEADER: &str = "\
 # source: profile, patterns, rules, asserts, reports, comparison of .sch and XSLT
 # example and control: profile, name, SHA-256, XSD, distinct rules fired, rule
 #   firings, check instances, failed errors, failed warnings, reports
+";
+
+const FIRED_HEADER: &str = "\
+# Rules of the KoSIT validator 1.6.3 with the XRechnung configuration of
+# 2026-08-31 that fired, from the SVRL of each Schematron step; not of
+# StrictInvoice. Written by `oracle-compare kosit-record`. Only labels, pattern
+# IDs, hashes and counts; no rule or invoice text.
+# fired: label, pattern ID, the rules of the pattern that fired as hash=count,
+#   - if none fired. The hash is the high 32 bits of FNV-1a with 64 bits of the
+#   rule context with white space collapsed, as 8 hex digits. The count is the
+#   number of nodes for which the rule fired.
 ";
 
 const KOSIT_HEADER: &str = "\

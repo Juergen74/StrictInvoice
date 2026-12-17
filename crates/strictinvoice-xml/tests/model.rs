@@ -158,3 +158,21 @@ fn nodes_of_two_documents_are_different() {
     let (one, two) = (parse("<a/>"), parse("<a/>"));
     assert_ne!(one.root_element(), two.root_element());
 }
+
+#[test]
+fn elements_keep_the_name_as_written() {
+    let document = parse(
+        "<?xml version='1.0'?>\n<p:r xmlns:p='u' xmlns='v' k='1'><a/><p:b\n/><c\tk='2'></c></p:r>",
+    );
+    let names: Vec<_> = document
+        .root()
+        .descendants_or_self()
+        .map(|node| node.written_name())
+        .collect();
+    assert_eq!(
+        names,
+        [None, Some("p:r"), Some("a"), Some("p:b"), Some("c")]
+    );
+    let attribute = document.root_element().attributes().next();
+    assert_eq!(attribute.and_then(|it| it.written_name()), None);
+}

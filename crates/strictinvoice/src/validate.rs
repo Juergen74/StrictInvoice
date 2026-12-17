@@ -244,19 +244,20 @@ impl<'v> Run<'v> {
         // All three lists are sorted by node, rule and check.
         let mut failures = Vec::with_capacity(outcome.failures.len());
         for it in &outcome.failures {
-            failures.push((key(&it.node), self.check(rules, it.rule, it.check)));
+            let check = self.check(rules, it.rule, it.check);
+            failures.push((key(&it.node), check, it.message.clone()));
         }
-        failures.sort_by_key(|(node, check)| (*node, order(check)));
-        for (node, check) in failures {
+        failures.sort_by_key(|(node, check, _)| (*node, order(check)));
+        for (node, check, message) in failures {
             let (Some(check), Some(location)) = (check, places.get(&node).cloned()) else {
                 self.lost(Stage::Schematron);
                 continue;
             };
             let findings = match check.severity() {
                 Severity::Error => &mut self.failures,
-                Severity::Warning => &mut self.warnings,
+                Severity::Warning | Severity::Information => &mut self.warnings,
             };
-            let detail = Detail::Schematron(check);
+            let detail = Detail::Schematron { check, message };
             findings.push(Finding { location, detail });
         }
 
