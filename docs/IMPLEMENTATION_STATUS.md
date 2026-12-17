@@ -585,10 +585,10 @@ for each target is a bounded test, not a proof that there is no panic or hang.
 
 | Part | What exists and was tested |
 |---|---|
-| `tools/oracle-compare/java/KositRun.java` | Runs the KoSIT validator 1.6.3 through its Java API with the XRechnung configuration of 2026-08-31 on 60 official invoices and 19 altered copies made in memory |
+| `tools/oracle-compare/java/KositRun.java` | Runs the KoSIT validator 1.6.3 through its Java API with the XRechnung configuration of 2026-08-31 on 60 official invoices and 24 altered copies made in memory, 84 in all |
 | `kosit-check`, `kosit-record`, `kosit-reports` | Compare with, write, or inspect the baseline; one command each |
-| [`kosit-xrechnung-2026-08-31.tsv`](../tools/oracle-compare/baseline/kosit-xrechnung-2026-08-31.tsv) | Hashes of the five supplied files, the 11 scenarios with their overrides, and for each invoice the guideline IDs, true matches, selected scenario, steps, processing errors, counts, assessment and recommendation, with each message's code and its level before and after the overrides |
-| Claims K1 to K9 | Checked on every run and, by a unit test, on the recorded file. Documented in [VALIDATION_REQUIREMENTS.md](VALIDATION_REQUIREMENTS.md), section 9 |
+| [`kosit-xrechnung-2026-08-31.tsv`](../tools/oracle-compare/baseline/kosit-xrechnung-2026-08-31.tsv) | Hashes of the five supplied files, the 11 scenarios with their overrides, and for each invoice the guideline IDs, matches (true, or `error` if not evaluable), selected scenario, steps, processing errors, counts after the overrides, each step's counts before them from the report's overview table, assessment and recommendation, with each message's code and its level before and after the overrides |
+| Claims K0 to K9 | K0 checks the corpus: 41, 15, 4 and 24 invoices, 84 in all, unique labels. Checked on every run and, by unit tests, on the recorded file and on altered copies of it. Documented in [VALIDATION_REQUIREMENTS.md](VALIDATION_REQUIREMENTS.md), section 9 |
 | `kosit_baseline` | Runs the validator twice and compares both runs with the baseline. Without `STRICTINVOICE_KOSIT_VALIDATOR` it reports SKIPPED |
 
 The run takes about ten seconds. Complete reports are written only by

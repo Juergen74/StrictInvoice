@@ -57,8 +57,11 @@ import net.sf.saxon.s9api.XdmValue;
  *   scenario  position, name, Schematron steps, overrides as code=level
  *   invoice   label, SHA-256, guideline IDs, positions of all scenarios whose
  *             match is true, selected scenario, steps with their valid flag,
- *             processing errors, effective errors/warnings/information,
- *             assessment of the report, accept recommendation of the API
+ *             processing errors, errors/warnings/information after the
+ *             overrides, each step's errors/warnings/information before the
+ *             overrides as the report's overview table shows them ("-" if
+ *             the report has no such table), assessment
+ *             of the report, accept recommendation of the API
  *   finding   label, step, code, level of the message, level after the
  *             overrides as the report shows it, count
  *
@@ -193,10 +196,14 @@ public final class KositRun {
         Map<String, Integer> findings = new TreeMap<>();
         Map<String, Integer> counts = new TreeMap<>(Map.of("error", 0, "warning", 0, "information", 0));
         List<String> steps = new ArrayList<>();
+        // The report's overview table counts each step's messages by their level
+        // before the overrides.
+        List<String> summary = new ArrayList<>();
         for (XdmItem item : select(report, "//rep:validationStepResult")) {
             XdmNode step = (XdmNode) item;
             String id = step.getAttributeValue(new QName("id"));
             steps.add(id + "=" + step.getAttributeValue(new QName("valid")));
+            summary.add(id + ":" + summaryRow(report, id));
             for (XdmItem m : select(step, "rep:message")) {
                 XdmNode message = (XdmNode) m;
                 String messageId = message.getAttributeValue(new QName("id"));
@@ -226,8 +233,23 @@ public final class KositRun {
         out.println(String.join("\t", "invoice", label, sha256(invoice), guidelines(invoice), matching(invoice),
                 scenario, String.join(",", steps), errors.isEmpty() ? "-" : String.join(",", errors),
                 counts.get("error") + "/" + counts.get("warning") + "/" + counts.get("information"),
+                select(report, "//h:table[@class = 'tbl-errors']").isEmpty() ? "-" : String.join(",", summary),
                 assessment, String.valueOf(result.getAcceptRecommendation())));
         findings.forEach((key, count) -> out.println("finding\t" + label + "\t" + key + "\t" + count));
+    }
+
+    /** Errors/warnings/information of one step in the report's overview table, or "missing". */
+    String summaryRow(XdmNode report, String step) throws Exception {
+        XdmValue cells = select(report, "//h:table[@class = 'tbl-errors']/h:tbody/h:tr[ends-with(normalize-space(h:td[1]), '("
+                + step + ")')]/h:td[position() > 1]");
+        if (cells.size() != 3) {
+            return "missing";
+        }
+        List<String> numbers = new ArrayList<>();
+        for (XdmItem cell : cells) {
+            numbers.add(cell.getStringValue().trim());
+        }
+        return String.join("/", numbers);
     }
 
     /** Positions of all scenarios whose match expression is true, evaluated by the validator's own selectors. */
