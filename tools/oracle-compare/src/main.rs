@@ -13,8 +13,9 @@ use std::process::ExitCode;
 
 use oracle_compare::{
     FunctionSetup, KositSetup, PACKAGE_VARIABLE, SCHEMATRON_VARIABLE, Setup, VALIDATOR_VARIABLE,
-    baseline_path, compare_altered, coverage_path, differences, documentation_problems,
-    functions_baseline_path, kosit_baseline_path, kosit_fired_path, kosit_problems, split_fired,
+    baseline_path, compare_altered, compare_kosit_altered, coverage_path, differences,
+    documentation_problems, functions_baseline_path, kosit_baseline_path, kosit_coverage_path,
+    kosit_fired_path, kosit_problems, split_fired,
 };
 
 fn main() -> ExitCode {
@@ -32,6 +33,9 @@ fn main() -> ExitCode {
 }
 
 fn run(mode: &str) -> Result<String, String> {
+    if mode == "kosit-altered" {
+        return kosit_altered();
+    }
     if mode.starts_with("kosit-") {
         return kosit(mode);
     }
@@ -41,7 +45,7 @@ fn run(mode: &str) -> Result<String, String> {
     if !["check", "record", "coverage"].contains(&mode) {
         return Err(
             "usage: oracle-compare check | record | coverage | kosit-check | kosit-record \
-             | kosit-reports FOLDER | functions-check | functions-record"
+             | kosit-reports FOLDER | kosit-altered | functions-check | functions-record"
                 .into(),
         );
     }
@@ -113,6 +117,34 @@ fn kosit(mode: &str) -> Result<String, String> {
         Err(changes.join("\n"))
     }
 }
+
+/// Compares StrictInvoice with KoSIT on the altered copies. Shows every
+/// difference, or writes the list of checks that never failed if there is none.
+fn kosit_altered() -> Result<String, String> {
+    let setup = KositSetup::from_environment()?
+        .ok_or_else(|| format!("set {VALIDATOR_VARIABLE} to the KoSIT validator JAR"))?;
+    let result = compare_kosit_altered(&setup)?;
+    if !result.differences.is_empty() {
+        let count = result.differences.len();
+        return Err(format!(
+            "{}\n{count} differences\n{}",
+            result.differences.join("\n"),
+            result.summary()
+        ));
+    }
+    let path = kosit_coverage_path();
+    let text = format!("{KOSIT_COVERAGE_HEADER}{}", result.coverage);
+    std::fs::write(&path, text).map_err(|error| error.to_string())?;
+    Ok(format!("{}recorded {}", result.summary(), path.display()))
+}
+
+/// The header of the list of checks that never failed.
+const KOSIT_COVERAGE_HEADER: &str = "\
+# The checks of the CEN and XRechnung CII steps, by KoSIT's step, ID and flag,
+# that failed in none of the altered copies where StrictInvoice and KoSIT both
+# completed. Written by `oracle-compare kosit-altered`; the test
+# `kosit_end_to_end` fails if it changes.
+";
 
 fn functions(mode: &str) -> Result<String, String> {
     if !["functions-check", "functions-record"].contains(&mode) {

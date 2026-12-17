@@ -1,0 +1,37 @@
+# Dynamic errors in the altered copies of `kosit_end_to_end`, written by hand.
+# Each line: KoSIT's step, check ID, error code, what KoSIT did, and the number
+# of copies. StrictInvoice makes the check a gap and is never Valid.
+# "KoSIT stopped": KoSIT dropped all messages of the step (claim K5 of
+# VALIDATION_REQUIREMENTS.md, section 9); every other step is equal.
+# "KoSIT has a result": Saxon evaluated the test without the error, which the
+# XPath standard allows; every other message is equal.
+# The test fails if a line is missing, added, or has another count.
+val-sch.1	BR-01	XPTY0004	KoSIT stopped	47
+val-sch.1	BR-25	XPTY0004	KoSIT stopped	91
+val-sch.1	BR-56	XPTY0004	KoSIT stopped	13
+val-sch.1	BR-AE-08	XPTY0004	KoSIT stopped	6
+val-sch.1	BR-CO-10	XPTY0004	KoSIT stopped	28
+val-sch.1	BR-CO-17	XPTY0004	KoSIT stopped	44
+val-sch.1	BR-DEC-09	XPTY0004	KoSIT stopped	28
+val-sch.1	BR-DEC-10	XPTY0004	KoSIT stopped	14
+val-sch.1	BR-DEC-11	XPTY0004	KoSIT stopped	16
+val-sch.1	BR-DEC-12	XPTY0004	KoSIT stopped	23
+val-sch.1	BR-DEC-14	XPTY0004	KoSIT stopped	42
+val-sch.1	BR-DEC-16	XPTY0004	KoSIT stopped	10
+val-sch.1	BR-DEC-17	XPTY0004	KoSIT stopped	6
+val-sch.1	BR-DEC-18	XPTY0004	KoSIT stopped	73
+val-sch.1	BR-DEC-19	XPTY0004	KoSIT stopped	21
+val-sch.1	BR-DEC-20	XPTY0004	KoSIT stopped	28
+val-sch.1	BR-DEC-23	XPTY0004	KoSIT stopped	79
+val-sch.1	BR-E-08	XPTY0004	KoSIT stopped	7
+val-sch.1	BR-G-08	XPTY0004	KoSIT stopped	3
+val-sch.1	BR-IC-08	XPTY0004	KoSIT stopped	6
+val-sch.1	BR-O-08	XPTY0004	KoSIT stopped	9
+val-sch.1	BR-S-08	XPTY0004	KoSIT stopped	35
+val-sch.1	BR-S-09	XPTY0004	KoSIT stopped	25
+val-sch.1	BR-Z-08	XPTY0004	KoSIT stopped	9
+val-sch.2	BR-DE-18	XPTY0004	KoSIT stopped	1
+val-sch.2	PEPPOL-EN16931-R040	XPTY0004	KoSIT stopped	12
+val-sch.2	PEPPOL-EN16931-R046	XPTY0004	KoSIT stopped	24
+val-sch.2	PEPPOL-EN16931-R101	XPTY0004	KoSIT stopped	157
+val-sch.2	PEPPOL-EN16931-R120	XPTY0004	KoSIT stopped	157

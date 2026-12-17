@@ -24,6 +24,7 @@ mod compare;
 mod expressions;
 mod functions;
 mod kosit;
+mod kosit_altered;
 
 pub use compare::{Comparison, compare_altered};
 pub use functions::{
@@ -34,6 +35,10 @@ pub use kosit::{
     CEN_VARIABLE, CONFIGURATION_VARIABLE, GROUPS, KositSetup, TESTSUITE_INVOICES,
     TESTSUITE_VARIABLE, VALIDATOR_VARIABLE, kosit_baseline_path, kosit_fired_path, kosit_problems,
     split_fired,
+};
+pub use kosit_altered::{
+    KositComparison, XRECHNUNG_SCHEMATRON_VARIABLE, compare_kosit_altered, kosit_coverage_path,
+    kosit_known_differences_path, kosit_validator,
 };
 
 const JARS: [&str; 3] = [

@@ -1,0 +1,708 @@
+//! Compares StrictInvoice with the KoSIT validator on altered copies of the
+//! CII invoices, for the four CII scenarios: the scenario, every message with
+//! its check, element and both levels, and the acceptance.
+//!
+//! The KoSIT validator runs in Java as a comparison oracle, never as part of
+//! StrictInvoice. The copies are made by `KositRun.java` and passed on its
+//! output; they are never written to disk.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::sync_channel;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use strictinvoice::{
+    FindingKind, GapReason, GapScope, Severity, StrictInvoice, ValidationReport, ValidationStatus,
+};
+
+use crate::KositSetup;
+
+/// Path of the ZIP of the XRechnung Schematron release that the configuration
+/// names, for StrictInvoice. KoSIT uses the configuration's compiled XSLT.
+pub const XRECHNUNG_SCHEMATRON_VARIABLE: &str = "STRICTINVOICE_XRECHNUNG_SCHEMATRON";
+
+/// The hand-written list of the copies where StrictInvoice and KoSIT differ
+/// in a way that is understood.
+pub fn kosit_known_differences_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("baseline/kosit-known-differences.tsv")
+}
+
+/// The checks of the CII steps that failed in no copy.
+pub fn kosit_coverage_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("baseline/kosit-coverage.tsv")
+}
+
+/// The result of the comparison.
+#[derive(Debug, Default)]
+pub struct KositComparison {
+    /// Each with the label of the copy.
+    pub differences: Vec<String>,
+    /// Copies by selected scenario: all, and accepted by KoSIT.
+    pub scenarios: BTreeMap<String, (usize, usize)>,
+    /// The known differences that were found: step, check ID, error code and
+    /// whether KoSIT stopped, with the number of copies.
+    pub known: BTreeMap<String, usize>,
+    /// The checks of each step: ID and flag, and whether one failed in a copy
+    /// that both completed.
+    pub checks: BTreeMap<(String, String, String), bool>,
+    /// The content of the coverage list.
+    pub coverage: String,
+    /// Copies with a structural schema error where the number of findings
+    /// differs; there only the outcome of the schema step is equal.
+    pub schema_outcome_only: usize,
+}
+
+impl KositComparison {
+    /// The scenarios, the checks that failed, and the known differences.
+    pub fn summary(&self) -> String {
+        let mut text = String::new();
+        let mut copies = 0;
+        for (scenario, (all, accepted)) in &self.scenarios {
+            copies += all;
+            text += &format!("{scenario}: {all} copies, {accepted} accepted\n");
+        }
+        let failed = self.checks.values().filter(|it| **it).count();
+        text += &format!(
+            "{copies} copies; {failed} of {} check IDs failed at least once; {} known differences; \
+             {} copies with a structural schema error and another number of schema findings\n",
+            self.checks.len(),
+            self.known.len(),
+            self.schema_outcome_only
+        );
+        text
+    }
+}
+
+impl KositSetup {
+    /// Runs the validator on the altered copies and hands each line of its
+    /// output to `line`, while it runs.
+    pub fn run_altered(&self, mut line: impl FnMut(String)) -> Result<(), String> {
+        let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("java/KositRun.java");
+        let mut child = Command::new(self.java())
+            .arg("-cp")
+            .arg(&self.files()[0])
+            .arg(program)
+            .args(self.files())
+            .arg("--altered")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| format!("cannot run Java: {error}"))?;
+        let output = child.stdout.take().ok_or("no output")?;
+        for next in BufReader::new(output).lines() {
+            line(next.map_err(|error| error.to_string())?);
+        }
+        let status = child.wait().map_err(|error| error.to_string())?;
+        if !status.success() {
+            return Err(format!("the KoSIT validator failed: {status}"));
+        }
+        Ok(())
+    }
+}
+
+/// Loads StrictInvoice with the configuration and the two releases.
+pub fn kosit_validator(setup: &KositSetup) -> Result<StrictInvoice, String> {
+    let xrechnung = std::env::var_os(XRECHNUNG_SCHEMATRON_VARIABLE)
+        .ok_or(format!("{XRECHNUNG_SCHEMATRON_VARIABLE} is not set"))?;
+    let files = setup.files();
+    StrictInvoice::load_kosit(&files[1], &files[3], PathBuf::from(xrechnung))
+        .map_err(|error| error.to_string())
+}
+
+/// One copy and the original it was made from.
+struct Job {
+    original: Arc<Vec<u8>>,
+    line: String,
+}
+
+/// What both found in one copy.
+#[derive(Default)]
+struct Found {
+    scenario: String,
+    accepted: bool,
+    /// The known difference, if this copy has one.
+    known: Vec<String>,
+    /// Step and ID of each check that failed, if both completed.
+    failed: BTreeSet<(String, String)>,
+    /// Whether only the outcome of the schema step is equal, not the number
+    /// of its findings.
+    outcome_only: bool,
+}
+
+/// Runs both on every copy and compares.
+pub fn compare_kosit_altered(setup: &KositSetup) -> Result<KositComparison, String> {
+    let validator = kosit_validator(setup)?;
+    let known = std::fs::read_to_string(kosit_known_differences_path())
+        .map_err(|error| format!("cannot read the known differences: {error}"))?;
+    let result = Mutex::new(KositComparison::default());
+    let lock = || result.lock().unwrap_or_else(PoisonError::into_inner);
+    let names: Mutex<BTreeMap<String, String>> = Mutex::default();
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let (send, receive) = sync_channel::<Job>(threads * 4);
+    let receive = Arc::new(Mutex::new(receive));
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            let receive = Arc::clone(&receive);
+            let (validator, lock, names) = (&validator, &lock, &names);
+            scope.spawn(move || {
+                loop {
+                    let next = receive
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .recv();
+                    let Ok(job) = next else { break };
+                    let names = names.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                    let fields: Vec<&str> = job.line.split('\t').collect();
+                    let label = fields.get(2).copied().unwrap_or_default();
+                    let found = copy(validator, &job, &fields, &names);
+                    let mut result = lock();
+                    match found {
+                        Ok(found) => {
+                            let entry = result.scenarios.entry(found.scenario).or_default();
+                            entry.0 += 1;
+                            entry.1 += usize::from(found.accepted);
+                            result.schema_outcome_only += usize::from(found.outcome_only);
+                            for key in found.known {
+                                *result.known.entry(key).or_default() += 1;
+                            }
+                            for (step, id) in found.failed {
+                                for (key, failed) in result.checks.iter_mut() {
+                                    if key.0 == step && key.1 == id {
+                                        *failed = true;
+                                    }
+                                }
+                            }
+                        }
+                        Err(reason) => result.differences.push(format!("{label}: {reason}")),
+                    }
+                }
+            });
+        }
+        drop(receive);
+        let send = send;
+        let mut original = Arc::new(Vec::new());
+        setup.run_altered(|line| {
+            let fields: Vec<&str> = line.split('\t').collect();
+            match fields.as_slice() {
+                ["scenario", position, name, ..] => {
+                    let mut names = names.lock().unwrap_or_else(PoisonError::into_inner);
+                    names.insert((*position).to_owned(), (*name).to_owned());
+                }
+                ["check", step, id, flag, _] => {
+                    let key = ((*step).to_owned(), (*id).to_owned(), (*flag).to_owned());
+                    lock().checks.insert(key, false);
+                }
+                ["original", _, _, xml] => {
+                    original = Arc::new(bytes(xml).unwrap_or_default());
+                }
+                ["copy", ..] => {
+                    let job = Job {
+                        original: Arc::clone(&original),
+                        line,
+                    };
+                    // Fails only if every thread has stopped, which the scope reports.
+                    let _ = send.send(job);
+                }
+                _ => {}
+            }
+        })
+    })?;
+
+    let mut comparison = result.into_inner().unwrap_or_else(PoisonError::into_inner);
+    let known: BTreeSet<String> = known
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let found: BTreeSet<String> = comparison
+        .known
+        .iter()
+        .map(|(key, count)| format!("{key}\t{count}"))
+        .collect();
+    for line in found.difference(&known) {
+        comparison
+            .differences
+            .push(format!("an unknown difference: {line}"));
+    }
+    for line in known.difference(&found) {
+        comparison
+            .differences
+            .push(format!("a known difference was not found: {line}"));
+    }
+    let mut coverage = String::new();
+    for ((step, id, flag), failed) in &comparison.checks {
+        if !failed {
+            coverage += &format!("{step}\t{id}\t{flag}\n");
+        }
+    }
+    comparison.coverage = coverage;
+    comparison.differences.sort();
+    Ok(comparison)
+}
+
+/// The copy's bytes, StrictInvoice's report, and the comparison.
+fn copy(
+    validator: &StrictInvoice,
+    job: &Job,
+    fields: &[&str],
+    names: &BTreeMap<String, String>,
+) -> Result<Found, String> {
+    let [
+        _,
+        _,
+        _,
+        start,
+        changed,
+        end,
+        matches,
+        selected,
+        errors,
+        recommendation,
+        messages,
+    ] = fields
+    else {
+        return Err(format!("{} fields in KoSIT's result", fields.len()));
+    };
+    let original = job.original.as_slice();
+    let from = original.len().checked_sub(number(end)?);
+    let parts = original
+        .get(..number(start)?)
+        .zip(from.and_then(|from| original.get(from..)));
+    let (start, end) = parts.ok_or("the copy does not fit the original")?;
+    let xml = [start, &bytes(changed)?, end].concat();
+    let report = validator
+        .validate_scenario(&xml)
+        .map_err(|error| error.to_string())?;
+    let kosit = Kosit {
+        matches,
+        selected,
+        errors,
+        recommendation,
+        messages,
+    };
+    judge(&kosit, &observe(&report, names))
+}
+
+/// KoSIT's result for one copy, as `KositRun.java` prints it.
+struct Kosit<'a> {
+    matches: &'a str,
+    selected: &'a str,
+    errors: &'a str,
+    recommendation: &'a str,
+    messages: &'a str,
+}
+
+/// StrictInvoice's result in the same terms.
+#[derive(Debug, Default, Clone)]
+struct Observed {
+    matches: String,
+    selected: String,
+    match_problems: Vec<String>,
+    xml: usize,
+    xsd: usize,
+    /// "step code level shown path", sorted.
+    messages: Vec<String>,
+    /// Step, check ID and code of each dynamic error.
+    dynamic: Vec<(String, String, String)>,
+    other_gaps: Vec<String>,
+    status: Option<ValidationStatus>,
+}
+
+/// KoSIT's step for a rule file.
+fn step(file: &str) -> &'static str {
+    if file.starts_with("cen/") {
+        "val-sch.1"
+    } else {
+        "val-sch.2"
+    }
+}
+
+fn level(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        _ => "information",
+    }
+}
+
+fn observe(report: &ValidationReport, names: &BTreeMap<String, String>) -> Observed {
+    let mut observed = Observed {
+        status: Some(report.status()),
+        ..Observed::default()
+    };
+    let selection = report.scenario();
+    observed.matches = match selection {
+        None => "not-well-formed".to_owned(),
+        Some(selection) if selection.matched().is_empty() => "-".to_owned(),
+        Some(selection) => {
+            let positions: Vec<&str> = selection
+                .matched()
+                .iter()
+                .map(|name| {
+                    let found = names.iter().find(|(_, it)| *it == name);
+                    found.map_or("?", |(position, _)| position.as_str())
+                })
+                .collect();
+            positions.join(",")
+        }
+    };
+    if let Some(selection) = selection {
+        let problems = selection.errors().iter().chain(selection.undecided());
+        observed.match_problems = problems
+            .map(|(name, why)| format!("{name}: {why}"))
+            .collect();
+    }
+    observed.selected = selection
+        .and_then(|it| it.selected())
+        .unwrap_or("-")
+        .to_owned();
+    for finding in report.failures().iter().chain(report.warnings()) {
+        match finding.kind() {
+            FindingKind::Xml => observed.xml += 1,
+            FindingKind::Xsd => observed.xsd += 1,
+            FindingKind::Schematron => {
+                let file = finding.source().map_or("", |it| it.file());
+                let id = if finding.rule_id_is_generated() {
+                    "-"
+                } else {
+                    finding.rule_id()
+                };
+                let path = finding.location().path().unwrap_or_else(|| "-".into());
+                observed.messages.push(format!(
+                    "{} {id} {} {} {path}",
+                    step(file),
+                    level(finding.original_severity()),
+                    level(finding.severity())
+                ));
+            }
+            _ => {}
+        }
+    }
+    observed.messages.sort();
+    for gap in report.gaps() {
+        match (gap.scope(), gap.reason()) {
+            (GapScope::Check(check, _), GapReason::DynamicError(error)) => {
+                observed.dynamic.push((
+                    step(check.rule().rule_file()).to_owned(),
+                    check.rule_id().to_owned(),
+                    error.code().to_owned(),
+                ));
+            }
+            // A stage that did not run after a failed XML or schema step, as
+            // in KoSIT; the findings and the acceptance compare the stages.
+            (GapScope::Stage(_), GapReason::NotExecuted(_)) => {}
+            _ => observed.other_gaps.push(gap.to_string()),
+        }
+    }
+    observed.dynamic.sort();
+    observed.dynamic.dedup();
+    observed
+}
+
+/// Equal, a known difference, or a difference.
+fn judge(kosit: &Kosit<'_>, observed: &Observed) -> Result<Found, String> {
+    let mut found = Found {
+        scenario: kosit.selected.to_owned(),
+        accepted: kosit.recommendation == "ACCEPTABLE",
+        ..Found::default()
+    };
+    if observed.matches != kosit.matches {
+        return Err(format!(
+            "matches {}, KoSIT {}",
+            observed.matches, kosit.matches
+        ));
+    }
+    if !observed.match_problems.is_empty() {
+        return Err(format!("match problems {:?}", observed.match_problems));
+    }
+    if observed.selected != kosit.selected {
+        return Err(format!(
+            "selected {}, KoSIT {}",
+            observed.selected, kosit.selected
+        ));
+    }
+    let mut xml = 0;
+    let mut schema = Vec::new();
+    let mut messages = Vec::new();
+    for message in kosit.messages.split_terminator('|') {
+        match message.split(' ').next() {
+            Some("val-xml") => xml += 1,
+            Some("val-xsd") => schema.push(message),
+            _ => messages.push(message.to_owned()),
+        }
+    }
+    messages.sort();
+    let xsd = schema_values(&schema);
+    if (observed.xml > 0) != (xml > 0) {
+        return Err(format!("{} XML findings, KoSIT {xml}", observed.xml));
+    }
+    // After a structural error, Xerces still checks the content of the
+    // element it did not expect, and StrictInvoice does not: there only the
+    // outcome of the schema step is compared.
+    let structural = schema.iter().any(|it| {
+        it.split(' ')
+            .nth(1)
+            .is_some_and(|code| code.starts_with("cvc-complex-type.2.4."))
+    });
+    if (observed.xsd > 0) != (xsd > 0) || (!structural && observed.xsd != xsd) {
+        return Err(format!("{} schema findings, KoSIT {xsd}", observed.xsd));
+    }
+    found.outcome_only = structural && observed.xsd != xsd;
+    let stopped = kosit
+        .errors
+        .split(',')
+        .any(|it| it == "schematron-dynamic-error");
+    if stopped && observed.dynamic.is_empty() {
+        return Err("KoSIT stopped on a dynamic error, StrictInvoice has none".into());
+    }
+    if !observed.dynamic.is_empty() {
+        dynamic(kosit, observed, &messages, stopped)?;
+        for (step, id, code) in &observed.dynamic {
+            let kind = if stopped {
+                "KoSIT stopped"
+            } else {
+                "KoSIT has a result"
+            };
+            found.known.push(format!("{step}\t{id}\t{code}\t{kind}"));
+        }
+        return Ok(found);
+    }
+    if observed.messages != messages {
+        let ours: BTreeSet<&String> = observed.messages.iter().collect();
+        let theirs: BTreeSet<&String> = messages.iter().collect();
+        let only_ours: Vec<_> = ours.difference(&theirs).take(5).collect();
+        let only_theirs: Vec<_> = theirs.difference(&ours).take(5).collect();
+        return Err(format!(
+            "messages differ: only StrictInvoice {only_ours:?}, only KoSIT {only_theirs:?}"
+        ));
+    }
+    let status = observed.status;
+    if (status == Some(ValidationStatus::Valid)) != found.accepted
+        || status == Some(ValidationStatus::Incomplete)
+        || !observed.other_gaps.is_empty()
+    {
+        return Err(format!(
+            "status {status:?} with gaps {:?}, KoSIT {}",
+            observed.other_gaps, kosit.recommendation
+        ));
+    }
+    for message in &messages {
+        let mut parts = message.split(' ');
+        if let (Some(step), Some(id)) = (parts.next(), parts.next()) {
+            found.failed.insert((step.to_owned(), id.to_owned()));
+        }
+    }
+    Ok(found)
+}
+
+/// Xerces's codes that report again, for the element's content, an invalid
+/// value that a `cvc-datatype-valid` message reported at the same place.
+const REPEATS: [&str; 2] = ["cvc-complex-type.2.2", "cvc-type.3.1.3"];
+
+/// The number of KoSIT's schema messages as StrictInvoice counts them: one
+/// for each invalid value. Xerces reports an invalid value twice, at the same
+/// line and column: as `cvc-datatype-valid` and again as one of [`REPEATS`].
+/// Only such a verified pair, exactly one of each at one place, counts once;
+/// every other message counts on its own.
+fn schema_values(messages: &[&str]) -> usize {
+    let mut places: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for message in messages {
+        let parts: Vec<&str> = message.split(' ').collect();
+        let code = parts.get(1).copied().unwrap_or("");
+        let place = parts.get(4).copied().unwrap_or("-");
+        places.entry(place).or_default().push(code);
+    }
+    let mut count = 0;
+    for (place, codes) in places {
+        let values = codes
+            .iter()
+            .filter(|it| it.starts_with("cvc-datatype-valid."))
+            .count();
+        let repeats = codes.iter().filter(|it| REPEATS.contains(it)).count();
+        let pair = place != "-" && codes.len() == 2 && values == 1 && repeats == 1;
+        count += if pair { 1 } else { codes.len() };
+    }
+    count
+}
+
+/// A copy where StrictInvoice made checks gaps for a dynamic error. If KoSIT
+/// stopped, it has no message of those steps, and every other step is equal:
+/// KoSIT drops all messages of a step whose rules raised a dynamic error,
+/// StrictInvoice makes each such check a gap and keeps the rest (K5). If KoSIT
+/// has a result, every message but those of the checks that are gaps is equal.
+/// Either way StrictInvoice is not `Valid`, and has no other gap.
+fn dynamic(
+    kosit: &Kosit<'_>,
+    observed: &Observed,
+    messages: &[String],
+    stopped: bool,
+) -> Result<(), String> {
+    let left_out = |message: &String| {
+        let mut parts = message.split(' ');
+        let (step, id) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        observed
+            .dynamic
+            .iter()
+            .any(|it| it.0 == step && (stopped || it.1 == id))
+    };
+    if stopped && messages.iter().any(left_out) {
+        return Err("KoSIT stopped, but has messages of the step".into());
+    }
+    let kept = |list: &[String]| -> Vec<String> {
+        list.iter().filter(|it| !left_out(it)).cloned().collect()
+    };
+    if kept(&observed.messages) != kept(messages) {
+        return Err(format!(
+            "beside the dynamic errors {:?}: {:?}, KoSIT {:?}",
+            observed.dynamic,
+            kept(&observed.messages),
+            kept(messages)
+        ));
+    }
+    if observed.status == Some(ValidationStatus::Valid) || !observed.other_gaps.is_empty() {
+        return Err(format!("status {:?} with a dynamic error", observed.status));
+    }
+    if stopped && kosit.recommendation == "ACCEPTABLE" {
+        return Err("KoSIT stopped and accepts".into());
+    }
+    Ok(())
+}
+
+fn number(text: &str) -> Result<usize, String> {
+    text.parse().map_err(|_| format!("{text} is not a number"))
+}
+
+fn bytes(digits: &str) -> Result<Vec<u8>, String> {
+    let digits = digits.as_bytes().chunks(2);
+    let byte = |pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok();
+    let bytes: Option<_> = digits.map(byte).collect();
+    bytes.ok_or_else(|| "not hexadecimal digits".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pairs_only_a_value_and_its_repeat_at_one_place() {
+        let value = "val-xsd cvc-datatype-valid.1.2.1 error error";
+        let repeat = "val-xsd cvc-complex-type.2.2 error error";
+        let other = "val-xsd cvc-complex-type.2.4.a error error";
+        let cases: [(&[String], usize); 8] = [
+            // One invalid value, reported twice at one place.
+            (&[format!("{value} 4:7"), format!("{repeat} 4:7")], 1),
+            (
+                &[
+                    format!("{value} 4:7"),
+                    "val-xsd cvc-type.3.1.3 error error 4:7".into(),
+                ],
+                1,
+            ),
+            // The same codes at two places are two messages.
+            (&[format!("{value} 4:7"), format!("{repeat} 5:7")], 2),
+            // Totals that would pair up, at other places.
+            (
+                &[
+                    format!("{value} 4:7"),
+                    format!("{value} 6:1"),
+                    format!("{repeat} 5:7"),
+                    format!("{repeat} 7:1"),
+                ],
+                4,
+            ),
+            // Another code beside the value.
+            (&[format!("{value} 4:7"), format!("{other} 4:7")], 2),
+            // A third message at the place.
+            (
+                &[
+                    format!("{value} 4:7"),
+                    format!("{repeat} 4:7"),
+                    format!("{other} 4:7"),
+                ],
+                3,
+            ),
+            // Two repeats, or a repeat alone.
+            (&[format!("{repeat} 4:7"), format!("{repeat} 4:7")], 2),
+            // Without a place, nothing is paired.
+            (&[format!("{value} -"), format!("{repeat} -")], 2),
+        ];
+        for (messages, count) in cases {
+            let messages: Vec<&str> = messages.iter().map(String::as_str).collect();
+            assert_eq!(schema_values(&messages), count, "{messages:?}");
+        }
+    }
+
+    fn observed(messages: &[&str], dynamic: &[(&str, &str)]) -> Observed {
+        Observed {
+            matches: "6".into(),
+            selected: "S".into(),
+            messages: messages.iter().map(|it| (*it).to_owned()).collect(),
+            dynamic: dynamic
+                .iter()
+                .map(|(step, id)| ((*step).into(), (*id).into(), "XPTY0004".into()))
+                .collect(),
+            status: Some(ValidationStatus::Invalid),
+            ..Observed::default()
+        }
+    }
+
+    fn kosit<'a>(errors: &'a str, messages: &'a str) -> Kosit<'a> {
+        Kosit {
+            matches: "6",
+            selected: "S",
+            errors,
+            recommendation: "REJECT",
+            messages,
+        }
+    }
+
+    #[test]
+    fn a_dynamic_error_hides_nothing_else() {
+        let stopped = "schematron-dynamic-error";
+        let cen = "val-sch.1 BR-CO-10 error error /a[1]";
+        let xrechnung = "val-sch.2 BR-DE-1 error error /a[1]";
+        // KoSIT drops the CEN step; everything else is equal.
+        let equal = observe_judge(
+            &kosit(stopped, xrechnung),
+            &observed(&[cen, xrechnung], &[("val-sch.1", "BR-01")]),
+        );
+        assert!(equal.is_ok(), "{equal:?}");
+        // KoSIT has a message of the step it stopped.
+        let both = format!("{cen}|{xrechnung}");
+        let kept = observe_judge(
+            &kosit(stopped, &both),
+            &observed(&[cen, xrechnung], &[("val-sch.1", "BR-01")]),
+        );
+        assert!(kept.is_err());
+        // A message of the other step is missing.
+        let lost = observe_judge(
+            &kosit(stopped, xrechnung),
+            &observed(&[cen], &[("val-sch.1", "BR-01")]),
+        );
+        assert!(lost.is_err());
+        // KoSIT stopped, StrictInvoice has no dynamic error.
+        let none = observe_judge(&kosit(stopped, xrechnung), &observed(&[xrechnung], &[]));
+        assert!(none.is_err());
+        // KoSIT has a result: only the check that is a gap is left out.
+        let result = observe_judge(
+            &kosit("-", &both),
+            &observed(&[cen, xrechnung], &[("val-sch.1", "BR-01")]),
+        );
+        assert!(result.is_ok(), "{result:?}");
+        let other = observe_judge(
+            &kosit("-", &both),
+            &observed(&[xrechnung], &[("val-sch.1", "BR-01")]),
+        );
+        assert!(other.is_err());
+        // Never Valid with a dynamic error.
+        let mut valid = observed(&[cen, xrechnung], &[("val-sch.1", "BR-01")]);
+        valid.status = Some(ValidationStatus::Valid);
+        assert!(observe_judge(&kosit(stopped, xrechnung), &valid).is_err());
+    }
+
+    fn observe_judge(kosit: &Kosit<'_>, observed: &Observed) -> Result<Vec<String>, String> {
+        judge(kosit, observed).map(|found| found.known)
+    }
+}
