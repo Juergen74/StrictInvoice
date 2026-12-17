@@ -873,11 +873,15 @@ fn loading_can_fail() {
         kind(StrictInvoice::load_package(empty)),
         LoadErrorKind::NoResources
     );
-    let unsafe_path = package("unsafe", &[("a.sch", ""), ("b\\c", "")]);
-    assert_eq!(
-        kind(StrictInvoice::load_package(unsafe_path)),
-        LoadErrorKind::Unsafe
-    );
+    // A backslash in a file name. On Windows it separates folders, so such a
+    // name cannot be made there.
+    if cfg!(not(windows)) {
+        let unsafe_path = package("unsafe", &[("a.sch", ""), ("b\\c", "")]);
+        assert_eq!(
+            kind(StrictInvoice::load_package(unsafe_path)),
+            LoadErrorKind::Unsafe
+        );
+    }
 }
 
 #[test]
