@@ -31,8 +31,8 @@ limits are based on measurements, and four targets were fuzzed (M10).
 | Package loader (M7) | Implemented |
 | Public API with EN 16931 (M8) | Implemented |
 | All five profiles (M9) | Implemented |
-| Hardening (M10) | Implemented, awaiting review |
-| XRechnung (M11) | Not yet implemented |
+| Hardening (M10) | Implemented |
+| XRechnung design review (M11) | Report written, awaiting review: [XRECHNUNG_REVIEW.md](XRECHNUNG_REVIEW.md). XRechnung itself is not implemented |
 
 Status values: Implemented, Partial, Unsupported, Not yet implemented, Not
 applicable.

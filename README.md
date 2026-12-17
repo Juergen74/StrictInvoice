@@ -104,6 +104,7 @@ process is described in [tools/oracle-compare](tools/oracle-compare/README.md).
 | [VALIDATION_REQUIREMENTS.md](docs/VALIDATION_REQUIREMENTS.md) | What the official package needs, and the supported XPath |
 | [IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | Milestones |
 | [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) | What exists and how it was tested |
+| [XRECHNUNG_REVIEW.md](docs/XRECHNUNG_REVIEW.md) | What XRechnung support would require, for decision |
 
 ## Licence
 

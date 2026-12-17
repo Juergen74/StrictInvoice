@@ -1,6 +1,6 @@
 # StrictInvoice implementation roadmap
 
-**Status:** of 2026-12-17. M1 to M10 are approved; each later milestone needs its own
+**Status:** of 2026-12-17. M1 to M11 are approved; each later milestone needs its own
 approval. What is actually done is recorded only in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
