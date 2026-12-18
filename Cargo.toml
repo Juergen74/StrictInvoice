@@ -11,12 +11,12 @@ members = [
 ]
 
 [workspace.package]
-version = "0.0.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.95"
 repository = "https://github.com/Juergen74/StrictInvoice"
 license = "MIT"
-# Nothing to publish before the first release.
+# Released on GitHub only, not on crates.io.
 publish = false
 
 # The allowed edges are listed in docs/ARCHITECTURE.md section 4 and enforced by
