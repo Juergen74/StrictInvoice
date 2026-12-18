@@ -54,9 +54,8 @@ Every finding carries one label:
 
 ## 2. Resource inventory
 
-All downloads are in the scratch folder
-`/private/tmp/claude-501/s/855378003892/scratchpad/m18/dl`, extracted next to
-it in `x/`. The KoSIT files are those used since M11, listed in
+All downloads were kept in a local scratch folder outside the repository.
+The KoSIT files are those used since M11, listed in
 `provenance.tsv` next to `STRICTINVOICE_CEN_CII`. Nothing was added to the
 repository.
 
@@ -95,8 +94,7 @@ separate signed validation package there (Observed).
 
 ### 2.3 Scratch tools
 
-Kept outside the repository, under
-`/private/tmp/claude-501/s/855378003892/scratchpad/m18`:
+Kept in the same local scratch folder, outside the repository:
 
 - `probe/`: a Rust program depending on `strictinvoice-rules` and
   `strictinvoice-xml` by path. It compiles schemas and Schematron and runs

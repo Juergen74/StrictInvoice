@@ -1,7 +1,7 @@
 # StrictInvoice implementation status
 
 This file is the authoritative record of what actually exists.
-Last updated: 2026-12-17.
+Last updated: 2026-12-18.
 
 ## Completed work
 
@@ -38,7 +38,8 @@ limits are based on measurements, and four targets were fuzzed (M10).
 | Schematron for CEN and XRechnung (M14) | Implemented |
 | XPath additions and XSLT functions (M15) | Implemented. Both CII rule files compile without problems, every rule placement equals KoSIT, and the reached functions equal Saxon |
 | KoSIT scenarios (M16) | Implemented. A KoSIT configuration loads with the releases it names, and for all 84 invoices of the M12 baseline the scenario, the findings with both levels and the acceptance equal KoSIT or are a listed known difference |
-| Comparison and hardening for XRechnung (M17) | Implemented, awaiting review. On 60 official CII invoices and 32,172 altered copies, scenario, every rule message and acceptance equal KoSIT, apart from listed dynamic errors and the number of schema findings after an element the schema does not allow there. Work is linear in the lines again, and the limits are unchanged |
+| Comparison and hardening for XRechnung (M17) | Implemented. On 60 official CII invoices and 32,172 altered copies, scenario, every rule message and acceptance equal KoSIT, apart from listed dynamic errors and the number of schema findings after an element the schema does not allow there. Work is linear in the lines again, and the limits are unchanged |
+| UBL feasibility (M18) | Assessment only: [UBL_FEASIBILITY.md](UBL_FEASIBILITY.md). UBL is deferred; UBL invoices give `Incomplete` |
 
 Status values: Implemented, Partial, Unsupported, Not yet implemented, Not
 applicable.

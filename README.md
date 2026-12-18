@@ -10,7 +10,19 @@ has an answer. A rule that cannot be evaluated, a construct that is not
 supported, or a limit that is reached never gives `Valid`. It gives `Incomplete`,
 and the report says which rule, where, and why.
 
-The crate is not yet published. The version is 0.0.0.
+## Install
+
+Version 1.0.0 is released on GitHub only, not on crates.io. Add it as a Git
+dependency with its tag:
+
+```toml
+[dependencies]
+strictinvoice = { git = "https://github.com/Juergen74/StrictInvoice", tag = "v1.0.0" }
+```
+
+Only the crate `strictinvoice` is public API. The other crates of the workspace
+are internal and may change in any release. Changes are listed in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## What you need
 
@@ -108,7 +120,8 @@ and how each part was tested.
 
 ## Not supported
 
-- XRechnung and EN 16931 in UBL, and other versions of the KoSIT configuration
+- XRechnung and EN 16931 in UBL (see
+  [UBL_FEASIBILITY.md](docs/UBL_FEASIBILITY.md)), and other versions of the KoSIT configuration
   or the releases than those above.
 - `xsi:type` in an invoice gives `Incomplete`.
 - Out of scope: reading the XML out of a PDF file (pass the XML itself),

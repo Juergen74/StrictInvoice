@@ -180,7 +180,7 @@ dependencies = [
 
 [[package]]
 name = "layer-check"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "serde_json",
 ]
@@ -245,7 +245,7 @@ dependencies = [
 
 [[package]]
 name = "oracle-compare"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "strictinvoice",
 ]
@@ -373,7 +373,7 @@ dependencies = [
 
 [[package]]
 name = "strictinvoice"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "strictinvoice-package",
  "strictinvoice-rules",
@@ -382,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "strictinvoice-package"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "sha2",
  "strictinvoice-xml",
@@ -391,7 +391,7 @@ dependencies = [
 
 [[package]]
 name = "strictinvoice-rules"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "strictinvoice-xml",
  "strictinvoice-xpath",
@@ -399,14 +399,14 @@ dependencies = [
 
 [[package]]
 name = "strictinvoice-xml"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "roxmltree",
 ]
 
 [[package]]
 name = "strictinvoice-xpath"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "bigdecimal",
  "regex",
