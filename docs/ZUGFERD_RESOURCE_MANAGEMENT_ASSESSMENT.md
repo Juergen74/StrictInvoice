@@ -1,6 +1,7 @@
 # Automatic ZUGFeRD resource management: assessment
 
-**Status:** assessment only, of 2026-12-19. No Rust source, public API,
+**Status:** assessment only, of 2026-12-19, revised the same day after the
+owner's review (section 0). No Rust source, public API,
 dependency, baseline or fixture was changed for it. All runs used scratch
 programs and folders outside the repository, against the unchanged crates. No
 official schema, Schematron file, code list or invoice example is part of this
@@ -11,6 +12,31 @@ compatibility commitments. Existing APIs, configuration formats, ZIP-based
 workflows and internal abstractions are not kept only for backward
 compatibility. Breaking changes are acceptable where they give a cleaner
 design. Validation must stay strictly deterministic and reproducible.
+
+## 0. Review decisions (owner, 2026-12-19)
+
+The direction is approved as the architectural basis, with these corrections,
+which the sections below now include:
+
+1. **Licensing is a separate question from the source.** Automatic download
+   of the code lists is not treated as legally cleared. FeRD is asked
+   explicitly, and the answer and its scope are recorded before any download
+   or bundling of code lists is called cleared. The user-supplied FeRD ZIP
+   import stays a supported route (sections 3 and 11).
+2. **Locking uses an operating-system file lock** that is released when the
+   process exits. Recovering abandoned staging folders never depends on a
+   lock that cannot be released (section 6.2).
+3. **No repair in the MVP.** Installed sets are immutable. Corruption is
+   detected and reported, and the remedy is an explicit remove followed by a
+   new install. Replacing an existing non-empty folder in one atomic step is
+   not portable, so a crash-safe replacement is left to a later milestone
+   (section 6).
+4. **ZUGFeRD 2.6 is its own validation milestone** (R3). It needs the official
+   2.6 package, a byte comparison with phive, the missing functions and a
+   Saxon comparison before any 2.6 profile is called fully supported.
+5. **Bundling is postponed** until the licensing questions are resolved.
+6. **No generalisation in R1.** KoSIT and XRechnung may later use the same
+   store, but that is assessed only after ZUGFeRD has proven the design (R5).
 
 Every finding carries one label:
 
@@ -60,7 +86,11 @@ Every finding carries one label:
   catalogue entry in a StrictInvoice release, never by silent replacement.
   Direct ZIP loading is replaced: a FeRD ZIP can still be imported into the
   store, and is checked against the same catalogue hashes, for offline
-  machines and for tests.
+  machines, for tests, and as the route that does not depend on how the
+  licensing questions are answered.
+- **Licensing is not settled for code lists.** FeRD's statement covers schemas
+  and Schematron only. Downloading or bundling the code lists is not treated
+  as cleared until FeRD answers (section 3).
 
 ## 2. Verified findings about the sources
 
@@ -127,7 +157,7 @@ This is a technical reading, not legal advice.
 |---|---|---|---|
 | XSD schemas | FeRD web statement: Apache 2.0 (Observed); phive: Apache 2.0 | Yes, with LICENSE and NOTICE | Yes |
 | Schematron (`.sch`) | Same | Yes, with LICENSE and NOTICE | Yes |
-| Code lists (`*_codedb.xml`) | Not named by FeRD; redistributed by phive under its Apache 2.0 | **Not until FeRD confirms** | Yes; the user fetches them from phive, so StrictInvoice does not redistribute |
+| Code lists (`*_codedb.xml`) | Not named by FeRD. phive publishes them, but its Apache 2.0 licence does not establish that each upstream file in it is covered | **No** | **Not cleared.** Technically possible, but not called legally cleared until FeRD answers |
 | Examples and sample invoices | Not named by FeRD | No | Only for tests, local, never committed (as today) |
 | PDFs, spreadsheets, specification text | Copyright AWV e.V.; approval needed | No | No |
 | Logos | Separate logo usage rules in the package | No | No |
@@ -144,9 +174,21 @@ This is a technical reading, not legal advice.
 5. Apache 2.0 sits alongside StrictInvoice's MIT licence without conflict,
    because the resources stay separate files.
 
-Downloading at the user's request from phive is the lowest-risk path. Bundling
-is optional (phase 3) and limited to schemas and Schematron, unless FeRD
-confirms the code lists.
+**Policy until FeRD answers.** The resource source and the licensing policy are
+separate questions. Downloading from phive is not "no redistribution" in
+practice: StrictInvoice would still be arranging the download and installation
+of files whose redistribution rights are unclear. Therefore:
+
+1. Ask FeRD explicitly whether the code lists (and the examples) are covered
+   by Apache 2.0, and record the answer, its date and its scope in this
+   repository.
+2. Until then, no document or release note says that automatic downloading
+   or bundling of code lists is legally cleared. The `download` feature (R2)
+   can be built and tested, but whether it is offered for code lists depends
+   on the answer.
+3. The user-supplied FeRD ZIP import stays a supported, first-class route,
+   subject to FeRD's terms of use, which the user accepted when downloading.
+4. Bundling (optional, postponed) waits for the same answer.
 
 ## 4. Recommended architecture
 
@@ -166,9 +208,9 @@ confirms the code lists.
 ```
 
 - **Network stays out of the engine.** Architecture principle 8 ("no
-  network") becomes "no network in the engine". Only
-  `strictinvoice-resources` with the `download` feature may make network
-  calls. Section 12 ("downloading packages, and a disk cache" out of scope)
+  network") becomes: "No network access in the validation engine. Network
+  access is permitted only in the explicitly enabled resource acquisition
+  layer", which is `strictinvoice-resources` with the `download` feature. Section 12 ("downloading packages, and a disk cache" out of scope)
   is replaced.
 - **Layering:** `strictinvoice -> strictinvoice-resources ->
   strictinvoice-package -> strictinvoice-xml`. `resources` uses the package
@@ -199,7 +241,7 @@ confirms the code lists.
       extended/ ...
     zugferd-2.6/
   staging/                         unfinished installs, removable at any time
-  lock                             held while installing or removing
+  lock                             an OS file lock is taken on it; the file itself means nothing
 ```
 
 - **Root:** given by the caller. A helper suggests the platform default:
@@ -234,12 +276,14 @@ cb98b34e59398fcd8d48f29963a3fd6f4c49af9a8307569f4a1ced634f1aa885  en16931/Factur
 ```
 
 The catalogue holds the same file list and one SHA-256 over it, which is the
-set's identity. The manifest on disk is only a copy to help with diagnosis:
+set's identity. For every set it also keeps the exact upstream commit, the
+source path of each file, the transformation applied (only the fixed XSD
+renaming for phive), and the SHA-256 of the official reference ZIP. The manifest on disk is only a copy to help with diagnosis:
 verification always compares against the compiled catalogue.
 
 ## 6. Update and installation strategy
 
-**Lifecycle:**
+### 6.1 Lifecycle
 
 1. **Known versions:** the catalogue of the running release (for example
    `zugferd-2.5.2`, `zugferd-2.6`).
@@ -262,9 +306,36 @@ verification always compares against the compiled catalogue.
 6. **Use:** `StrictInvoice::open(&store, &SetId)` re-hashes the files (about
    2 MB, Estimated under 10 ms) and compiles them. Corruption is found every
    time, not only at install time.
-7. **Preservation:** nothing removes a set except an explicit `remove(id)`.
-   `prune(keep: &[SetId])` is offered to the application, never run
-   automatically. Leftover `staging/` folders are deleted under the lock.
+7. **Preservation:** an installed set is immutable. Nothing changes or removes
+   it except an explicit `remove(id)`; there is no repair and no replacement
+   in the MVP. Pruning several sets is a later convenience (R4) and never
+   runs automatically.
+
+### 6.2 Locking and crash recovery
+
+- **The lock is an operating-system file lock**, not the existence of a file.
+  `std::fs::File::lock` and `try_lock` (stable since Rust 1.89, within the
+  workspace's 1.95) use `flock` on Unix and `LockFileEx` on Windows. The
+  kernel releases the lock when the process exits or crashes, so a crash
+  never leaves a lock that the next process cannot take. No dependency is
+  needed.
+- The `lock` file is created if missing and never deleted. Its presence says
+  nothing; only holding the lock does.
+- Installing and removing hold the lock exclusively. Opening a set for
+  validation takes no lock: installed sets never change, and a set only
+  appears in `sets/` through a complete rename.
+- **Recovery:** before installing, the process takes the exclusive lock (it
+  waits, or with `try_lock` reports busy). Holding it, it knows that no other
+  installer is running, so every folder in `staging/` is abandoned and is
+  deleted. A process that cannot take the lock leaves `staging/` alone and
+  needs nothing from it. Recovery therefore never depends on a lock that
+  cannot be released.
+- **Limits of OS locks:** they are reliable on local file systems. On network
+  file systems (NFS, SMB) the behaviour varies, so the store must be on a
+  local disk, which the documentation states. This is checked in the
+  platform tests on macOS, Linux and Windows.
+
+### 6.3 Failure handling
 
 **Failure handling:**
 
@@ -273,8 +344,10 @@ verification always compares against the compiled catalogue.
 | Set not installed, download not allowed or offline | Error `ResourcesNotInstalled { id, install_hint }`, naming the set and both ways to install it |
 | Interrupted download or crash | Only `staging/` is affected; the next install starts again (files are small, so there is no resume) |
 | Hash mismatch on download | Error naming the file, the expected and actual hash, and the source URL; nothing installed |
-| Installed file changed or missing | Error `ResourcesCorrupted { id, file }`; the remedy is `repair(id)`, which reinstalls into staging and swaps the folder |
-| Concurrent installs | Exclusive `lock` file (create-new); the second process waits or reports busy |
+| Installed file changed or missing | Error `ResourcesCorrupted { id, file }`. The remedy is explicit: `remove(id)`, then install again. No automatic repair in the MVP |
+| Interrupted `remove` | `remove` first renames the set out of `sets/` into `staging/` (one rename), then deletes it. A crash leaves either the complete set or an abandoned staging folder, which the next installer deletes |
+| Concurrent installs | OS file lock (section 6.2); the second process waits or reports busy |
+| Crash while holding the lock | The kernel releases the lock; the next installer deletes the staging folders |
 | Unknown set ID | Error listing the catalogue's IDs |
 
 **Discovery is separate from installation, and both are separate from
@@ -328,7 +401,8 @@ explicit.
 - **HTTPS only**, with the system's or bundled roots (`rustls`); no
   certificate overrides.
 - **Single maintainer risk (phive):** mitigated by pinned commits, the hashes,
-  the ZIP import path, and the optional own mirror (phase 3).
+  the ZIP import path, and possibly an own mirror later, once licensing allows
+it.
 
 ## 9. Integration with the existing architecture
 
@@ -366,12 +440,14 @@ loader, and removes the public ZIP loaders in the same release.
 | Truncated file, wrong hash, 404, oversized file, redirect to another host | Fixture, fake transport |
 | Interrupted install: transport fails after N files; staging is cleaned; second install succeeds | Fixture |
 | Crash simulation: a staging folder without a manifest is ignored and pruned | Fixture |
-| Corrupted installed file (one byte changed, file removed, extra file) gives `ResourcesCorrupted`; `repair` restores | Fixture |
+| Corrupted installed file (one byte changed, file removed, extra file) gives `ResourcesCorrupted`; `remove` followed by an install restores it | Fixture |
+| Lock released on crash: a child process takes the lock and is killed; the parent then takes it and deletes the staging folder | Fixture, all three platforms |
+| Interrupted `remove`: crash after the rename leaves no partial set in `sets/` | Fixture |
 | Installing a second set leaves the first byte-identical (hash of all files before and after) | Fixture |
 | Two threads or processes installing the same set | Fixture |
 | Offline: `open` and `validate` with no transport configured | Fixture |
 | Reproducibility: golden reports for fixed invoices with set A, then install set B, and compare again | Fixture |
-| Platform behaviour: rename-into-place, existing target, path lengths, case-only conflicts | Fixture, in the existing Windows, macOS and Linux CI |
+| Platform behaviour: rename-into-place, existing target, path lengths, case-only conflicts, OS locks | Fixture, in the existing Windows, macOS and Linux CI |
 | `import_ferd_zip` of the official 2.5.2 ZIP produces exactly the catalogue's set hash | Official test, SKIPPED without the local ZIP (as `official_archive`) |
 | Download of `zugferd-2.5.2` from phive at the pinned commit gives the same set hash as the import | Network, `#[ignore]`, scheduled CI job only |
 | All catalogue URLs answer with the expected hashes | Network, scheduled CI job only |
@@ -383,8 +459,11 @@ scheduled job, whose failure opens an issue and never blocks a pull request.
 ## 11. Risks and unresolved questions
 
 1. **Code-list licence (Unknown).** FeRD names only schemas and Schematron.
-   Ask FeRD whether `*_codedb.xml` and the examples are covered by Apache 2.0.
-   Until then, download only.
+   Ask FeRD whether `*_codedb.xml` and the examples are covered by Apache 2.0,
+   and record the answer, its date and its scope. Until then, neither
+   automatic download nor bundling of code lists is called legally cleared,
+   and the user-supplied ZIP import is the route that does not depend on the
+   answer.
 2. **phive 2.6 against the official 2.6 package (Unknown).** phive says its
    2.6 is "based on the English rule set". The reference hashes for 2.6 need
    one official download (DE and EN) and a byte comparison, as was done for
@@ -398,37 +477,27 @@ scheduled job, whose failure opens an issue and never blocks a pull request.
    `FX-SCH-R-*` plus `BR-IG-*` and `BR-IP-*` (Verified by ID comparison). No
    Saxon comparison has been done for 2.6 yet.
 5. **phive is a one-person project.** Moving to StrictInvoice's own release
-   assets is planned as an option (phase 3).
+   assets is an option for later, once licensing allows it.
 6. **phive changes its layout.** This only affects new catalogue entries;
    pinned commits keep working while GitHub keeps them.
 7. **HTTP client dependency** (choice to be confirmed in the milestone plan).
 
 ## 12. Phased roadmap
 
-**Phase 1: minimum viable resource management (Estimated 2 milestones)**
+One milestone per pull request, each reviewed before the next starts.
 
-- R1: `strictinvoice-resources` with catalogue (`zugferd-2.5.2` only), store,
-  manifest, locking, verified install from bytes and `import_ferd_zip`;
-  facade `StrictInvoice::open(&store, &set)`; provenance with set ID; public
-  ZIP loaders removed; tests moved; fixture tests from section 10.
-- R2: `download` feature (phive at a pinned commit, reverse renaming,
-  limits, proxy); network test job; documentation for InvoiceTool.
+| Milestone | Scope |
+|---|---|
+| **R1** | `strictinvoice-resources` crate; compiled catalogue with `zugferd-2.5.2` only; immutable local store with manifest; OS file lock and staging recovery; verified installation from bytes; `import_ferd_zip`; `remove`; facade `StrictInvoice::open(&store, &set)`; set ID in provenance; public ZIP loaders removed and tests moved; principle 8 and section 12 of ARCHITECTURE.md amended |
+| **R2** | Optional `download` feature: pinned phive sources, reverse renaming, hash verification, HTTP size and redirect limits, proxy support; scheduled network test job. Whether it is offered for code lists depends on FeRD's answer (section 3) |
+| **R3** | ZUGFeRD 2.6 as a validation milestone: official 2.6 package (DE and EN) compared byte by byte with phive; `max#1` and `empty#1`; Saxon comparison with `oracle-compare`; only then a catalogue entry `zugferd-2.6` with its recorded availability |
+| **R4** | Store maintenance: `list`, `verify`, pruning, and, if needed, a crash-safe replacement design for repair |
+| **R5** | Assess whether the same mechanism should manage KoSIT and XRechnung resources. No generalisation before then |
 
-**Phase 2: further improvements**
-
-- R3: ZUGFeRD 2.6: `max#1`, `empty#1`; official 2.6 hashes; Saxon comparison;
-  catalogue entry `zugferd-2.6` with recorded availability.
-- R4: store maintenance (`list`, `verify`, `repair`, `remove`, `prune`),
-  `applicable_on(date)` advice, scheduled upstream watcher for maintainers.
-- R5: KoSIT / XRechnung sets in the same store, replacing `load_kosit` paths.
-
-**Phase 3: optional bundled resources**
-
-- InvoiceTool or StrictInvoice embeds the default set (schemas and Schematron,
-  plus code lists once FeRD confirms), with LICENSE and NOTICE, so the default
-  version works without any network.
-- Optional own mirror: the same bytes as StrictInvoice release assets,
-  selected as the base URL. This removes the dependence on phive.
+**Minimum viable resource management** is R1 and R2. **Subsequent
+improvements** are R3 to R5. **Optional application-bundled resources** are
+postponed until the licensing questions are resolved: they are a convenience,
+not part of the core architecture.
 
 ## Sources
 
